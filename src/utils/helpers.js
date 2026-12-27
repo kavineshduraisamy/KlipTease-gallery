@@ -1,0 +1,108 @@
+export function formatFileSize(bytes) {
+  if (!bytes || bytes <= 0 || Number.isNaN(bytes)) {
+    return '0 B';
+  }
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const exp = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  const val = bytes / Math.pow(1024, exp);
+  return `${val >= 100 || exp === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[exp]}`;
+}
+
+export function formatDuration(ms) {
+  if (!ms || ms <= 0 || Number.isNaN(ms)) {
+    return '0:00';
+  }
+  const totalSeconds = Math.floor(ms / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  if (hours > 0) {
+    return `${hours}:${pad(minutes)}:${pad(seconds)}`;
+  }
+  return `${minutes}:${pad(seconds)}`;
+}
+
+export function formatSeconds(sec) {
+  return formatDuration((sec || 0) * 1000);
+}
+
+export function formatDate(timestampMs) {
+  if (!timestampMs) {
+    return 'Unknown';
+  }
+  const date = new Date(timestampMs);
+  if (Number.isNaN(date.getTime())) {
+    return 'Unknown';
+  }
+  return date.toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+export function getResolutionLabel(width, height) {
+  if (!width || !height) {
+    return 'Unknown';
+  }
+  const maxDim = Math.max(width, height);
+  const minDim = Math.min(width, height);
+  if (maxDim >= 7680 || minDim >= 4320) {
+    return '8K UHD';
+  }
+  if (maxDim >= 3840 || minDim >= 2160) {
+    return '4K UHD';
+  }
+  if (maxDim >= 2560 || minDim >= 1440) {
+    return '2K QHD';
+  }
+  if (maxDim >= 1920 || minDim >= 1080) {
+    return '1080p HD';
+  }
+  if (maxDim >= 1280 || minDim >= 720) {
+    return '720p HD';
+  }
+  return `${width}×${height}`;
+}
+
+export function getFileExtension(fileName = '', mimeType = '') {
+  const parts = fileName.split('.');
+  if (parts.length > 1) {
+    const ext = parts.pop().toLowerCase().trim();
+    if (ext && /^[a-z0-9]{1,8}$/.test(ext)) {
+      return ext;
+    }
+  }
+  if (mimeType && mimeType.includes('/')) {
+    const sub = mimeType.split('/')[1].toLowerCase().split(';')[0].trim();
+    if (sub === 'jpeg') return 'jpg';
+    if (/^[a-z0-9]{1,8}$/.test(sub)) return sub;
+  }
+  return 'bin';
+}
+
+export function formatLockoutTime(ms) {
+  const totalSec = Math.max(1, Math.ceil(ms / 1000));
+  if (totalSec < 60) {
+    return `${totalSec}s`;
+  }
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+}
+
+export function isValidNumericPasscode(pin) {
+  return typeof pin === 'string' && /^[0-9]{4}$/.test(pin);
+}
+
+export function safeJsonParse(raw, fallback) {
+  if (!raw || typeof raw !== 'string') {
+    return fallback;
+  }
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
