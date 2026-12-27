@@ -4,6 +4,7 @@ import {
   formatLockoutTime,
   getFileExtension,
   getResolutionLabel,
+  groupMediaByFolder,
   isValidNumericPasscode,
   safeJsonParse,
 } from '../src/utils/helpers';
@@ -64,5 +65,19 @@ describe('KlipTease Gallery utility helpers', () => {
     expect(DEFAULT_SETTINGS.cloudBackupEnabled).toBe(false);
     expect(PLAYBACK_SPEEDS).toContain(0.25);
     expect(PLAYBACK_SPEEDS).toContain(2.0);
+  });
+
+  test('groups media items into VLC-style folders sorted by latest item', () => {
+    const folders = groupMediaByFolder([
+      { id: '1', bucketName: 'Camera', size: 100, duration: 5000, dateAdded: 1000, is4K: false },
+      { id: '2', bucketName: 'Downloads', size: 300, duration: 10000, dateAdded: 3000, is4K: true },
+      { id: '3', bucketName: 'Camera', size: 200, duration: 4000, dateAdded: 2000, is4K: false },
+      { id: '4', bucketName: '', size: 50, duration: 1000, dateAdded: 500, is4K: false },
+    ], 'Other');
+    expect(folders.map((f) => f.name)).toEqual(['Downloads', 'Camera', 'Other']);
+    expect(folders[0].has4K).toBe(true);
+    expect(folders[1].items).toHaveLength(2);
+    expect(folders[1].totalSize).toBe(300);
+    expect(folders[1].coverItem.id).toBe('3');
   });
 });

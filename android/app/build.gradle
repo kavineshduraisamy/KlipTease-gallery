@@ -128,3 +128,13 @@ dependencies {
         implementation jscFlavor
     }
 }
+
+// Workaround for Windows Device Guard blocking unsigned hermesc.exe during release bundling.
+// Runs after RN plugin configuration so Metro still bundles & minifies index.android.bundle.
+// Remove this block if building on Linux/macOS CI or where hermesc.exe is allowed to emit .hbc bytecode.
+gradle.projectsEvaluated {
+    tasks.named("createBundleReleaseJsAndAssets").configure { task ->
+        task.hermesEnabled.set(false)
+        task.minifyEnabled.set(true)
+    }
+}

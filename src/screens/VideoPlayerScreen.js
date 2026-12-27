@@ -8,8 +8,10 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Video from 'react-native-video';
 import Slider from '@react-native-community/slider';
 import { useTheme } from '../theme/ThemeContext';
@@ -34,6 +36,9 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
   const { colors, typography, radii } = useTheme();
   const { settings } = useSettings();
   const { showDialog } = useDialog();
+  const insets = useSafeAreaInsets();
+  const { width: winWidth, height: winHeight } = useWindowDimensions();
+  const isLandscape = winWidth > winHeight;
   const videoRef = useRef(null);
   const hideTimerRef = useRef(null);
   const currentTimeRef = useRef(0);
@@ -80,11 +85,20 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
     volumeRef.current = volume;
   }, [volume]);
 
+  const pausedRef = useRef(false);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
+
   const scheduleHide = useCallback(() => {
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    if (pausedRef.current || activeModal) {
+      return;
+    }
     hideTimerRef.current = setTimeout(() => {
-      if (!activeModal) setControlsVisible(false);
-    }, 3800);
+      if (!activeModal && !pausedRef.current) setControlsVisible(false);
+    }, 4500);
   }, [activeModal]);
 
   useEffect(() => {
@@ -330,13 +344,22 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
         </View>
       ) : null}
 
-      {/* Controls Overlay */}
+      {/* Controls Overlay — rendered directly above Video with explicit zIndex/elevation */}
       {controlsVisible && !errorMsg ? (
-        <View style={styles.overlay} pointerEvents="box-none">
-          {/* Top Bar */}
-          <View style={styles.topBar}>
+        <>
+          {/* Top Bar: Back, File Name, Info (i), Mini screen (PiP) */}
+          <View
+            style={[
+              styles.topBar,
+              {
+                paddingTop: Math.max(insets.top, isLandscape ? 8 : 12),
+                paddingLeft: Math.max(insets.left, 12),
+                paddingRight: Math.max(insets.right, 12),
+              },
+            ]}
+          >
             <TouchableOpacity onPress={() => navigation.goBack()} style={styles.ctrlIcon}>
-              <Icon name="back" size={24} color="#FFFFFF" />
+              <Icon name="back" size={22} color="#FFFFFF" />
             </TouchableOpacity>
             <View style={styles.titleWrap}>
               <Text numberOfLines={1} style={[typography.subtitle, { color: '#FFFFFF' }]}>
@@ -356,59 +379,36 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
                 <Text style={[typography.caption, { color: '#CBD5E1' }]}>{resText}</Text>
               </View>
             </View>
-            <TouchableOpacity onPress={enterPiP} style={styles.ctrlIcon}>
-              <Icon name="pip" size={20} color="#FFFFFF" />
-            </TouchableOpacity>
             <TouchableOpacity onPress={() => setActiveModal('info')} style={styles.ctrlIcon}>
-              <Icon name="info" size={20} color="#FFFFFF" />
+              <Icon name="info" size={19} color="#FFFFFF" />
+            </TouchableOpacity>
+            <TouchableOpacity onPress={enterPiP} style={styles.ctrlIcon}>
+              <Icon name="pip" size={19} color="#FFFFFF" />
             </TouchableOpacity>
           </View>
 
-          {/* Center Transport */}
-          <View style={styles.centerTransport}>
-            <TouchableOpacity
-              onPress={goPrev}
-              disabled={currentIndex <= 0}
-              style={[styles.seekBtn, currentIndex <= 0 && styles.disabledBtn]}
-            >
-              <Icon name="prev" size={26} color="#FFFFFF" />
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => seekBy(-10)} style={styles.seekPill}>
-              <Text style={styles.seekLabel}>-10s</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => {
-                setPaused((p) => !p);
-                scheduleHide();
-              }}
-              style={[styles.playBig, { backgroundColor: colors.primary }]}
-            >
-              <Icon name={paused ? 'play' : 'pause'} size={30} color="#FFFFFF" filled />
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => seekBy(10)} style={styles.seekPill}>
-              <Text style={styles.seekLabel}>+10s</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={goNext}
-              disabled={currentIndex >= items.length - 1}
-              style={[styles.seekBtn, currentIndex >= items.length - 1 && styles.disabledBtn]}
-            >
-              <Icon name="next" size={26} color="#FFFFFF" />
-            </TouchableOpacity>
-          </View>
-
-          {/* Bottom Controls */}
-          <View style={styles.bottomBar}>
+          {/* Bottom Controls: Slider + Transport + Tools pinned flush to bottom edge */}
+          <View
+            style={[
+              styles.bottomBar,
+              {
+                paddingBottom: Math.max(insets.bottom, isLandscape ? 10 : 18),
+                paddingLeft: Math.max(insets.left, 14),
+                paddingRight: Math.max(insets.right, 14),
+              },
+            ]}
+          >
+            {/* Row 1: Timeline Slider */}
             <View style={styles.sliderRow}>
               <Text style={styles.timeText}>{formatSeconds(currentTime)}</Text>
               <Slider
                 style={styles.slider}
                 minimumValue={0}
                 maximumValue={Math.max(1, duration)}
-                value={currentTime}
+                value={duration > 0 ? Math.min(currentTime, duration) : 0}
                 minimumTrackTintColor={colors.primary}
-                maximumTrackTintColor="rgba(255,255,255,0.28)"
-                thumbTintColor={colors.secondary}
+                maximumTrackTintColor="rgba(255,255,255,0.32)"
+                thumbTintColor={colors.primary}
                 onSlidingStart={() => setIsSeeking(true)}
                 onSlidingComplete={(val) => {
                   setIsSeeking(false);
@@ -421,26 +421,64 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
               <Text style={styles.timeText}>{formatSeconds(duration)}</Text>
             </View>
 
+            {/* Row 2: Prev / -10s / Play-Pause / +10s / Next */}
+            <View style={styles.transportRow}>
+              <TouchableOpacity
+                onPress={goPrev}
+                disabled={currentIndex <= 0}
+                style={[styles.vlcTransportBtn, currentIndex <= 0 && styles.disabledBtn]}
+              >
+                <Icon name="prev" size={22} color="#FFFFFF" />
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => seekBy(-10)} style={styles.vlcSkipBtn}>
+                <Text style={styles.seekLabel}>-10s</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  setPaused((p) => !p);
+                  scheduleHide();
+                }}
+                style={[styles.playBig, { backgroundColor: colors.primary }]}
+              >
+                <Icon name={paused ? 'play' : 'pause'} size={24} color="#FFFFFF" filled />
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => seekBy(10)} style={styles.vlcSkipBtn}>
+                <Text style={styles.seekLabel}>+10s</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={goNext}
+                disabled={currentIndex >= items.length - 1}
+                style={[styles.vlcTransportBtn, currentIndex >= items.length - 1 && styles.disabledBtn]}
+              >
+                <Icon name="next" size={22} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Row 3: Speed / CC / Audio / Full */}
             <View style={styles.toolRow}>
-              <TouchableOpacity onPress={() => setActiveModal('speed')} style={styles.toolBtn}>
+              <TouchableOpacity onPress={() => setActiveModal('speed')} style={styles.vlcIconBtn}>
                 <Icon name="speed" size={18} color="#FFFFFF" />
-                <Text style={styles.toolText}>{playbackRate}x</Text>
+                <Text style={styles.vlcLabel}>{playbackRate}x</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={() => setActiveModal('subtitles')} style={styles.toolBtn}>
-                <Icon name="subtitles" size={18} color={selectedTextTrack.type === 'disabled' ? '#94A3B8' : colors.secondary} />
-                <Text style={styles.toolText}>CC</Text>
+              <TouchableOpacity onPress={() => setActiveModal('subtitles')} style={styles.vlcIconBtn}>
+                <Icon
+                  name="subtitles"
+                  size={18}
+                  color={selectedTextTrack.type === 'disabled' ? '#CBD5E1' : colors.primary}
+                />
+                <Text style={styles.vlcLabel}>CC</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={() => setActiveModal('audio')} style={styles.toolBtn}>
+              <TouchableOpacity onPress={() => setActiveModal('audio')} style={styles.vlcIconBtn}>
                 <Icon name="audio" size={18} color="#FFFFFF" />
-                <Text style={styles.toolText}>Audio</Text>
+                <Text style={styles.vlcLabel}>Audio</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={toggleFullscreen} style={styles.toolBtn}>
-                <Icon name="fullscreen" size={18} color={isFullscreen ? colors.secondary : '#FFFFFF'} />
-                <Text style={styles.toolText}>{isFullscreen ? 'Exit' : 'Full'}</Text>
+              <TouchableOpacity onPress={toggleFullscreen} style={styles.vlcIconBtn}>
+                <Icon name="fullscreen" size={18} color={isFullscreen ? colors.primary : '#FFFFFF'} />
+                <Text style={styles.vlcLabel}>{isFullscreen ? 'Exit' : 'Full'}</Text>
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </>
       ) : null}
 
       {/* Modal Sheets */}
@@ -623,74 +661,105 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#000000',
   },
-  overlay: {
-    ...StyleSheet.absoluteFillObject,
-    justifyContent: 'space-between',
-    backgroundColor: 'rgba(0,0,0,0.34)',
-  },
   topBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    elevation: 20,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingTop: 38,
-    paddingBottom: 12,
+    paddingBottom: 8,
     gap: 8,
+    backgroundColor: 'rgba(0,0,0,0.68)',
   },
   ctrlIcon: {
-    width: 40,
-    height: 40,
+    width: 36,
+    height: 36,
     borderRadius: 5,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(8,8,10,0.72)',
+    backgroundColor: 'rgba(255,255,255,0.1)',
   },
   titleWrap: {
     flex: 1,
-    paddingHorizontal: 6,
+    paddingHorizontal: 4,
   },
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginTop: 2,
+    marginTop: 1,
   },
   miniPill: {
     paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingVertical: 1,
     borderRadius: 3,
   },
-  centerTransport: {
+  bottomBar: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    elevation: 20,
+    paddingTop: 10,
+    backgroundColor: 'rgba(0,0,0,0.78)',
+  },
+  sliderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 28,
+  },
+  slider: {
+    flex: 1,
+    height: 26,
+  },
+  timeText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+    minWidth: 38,
+    textAlign: 'center',
+  },
+  vlcIconBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  vlcLabel: {
+    color: '#E2E8F0',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  vlcTransportBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vlcSkipBtn: {
+    paddingHorizontal: 7,
+    paddingVertical: 6,
+  },
+  transportRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 16,
+    marginTop: 4,
+    marginBottom: 4,
   },
   playBig: {
-    width: 66,
-    height: 66,
+    width: 48,
+    height: 48,
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  seekBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 5,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(8,8,10,0.72)',
-  },
-  seekPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-    borderRadius: 5,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-    backgroundColor: 'rgba(8,8,10,0.72)',
   },
   seekLabel: {
     color: '#FFFFFF',
@@ -700,41 +769,10 @@ const styles = StyleSheet.create({
   disabledBtn: {
     opacity: 0.35,
   },
-  bottomBar: {
-    paddingHorizontal: 16,
-    paddingBottom: 24,
-  },
-  sliderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  slider: {
-    flex: 1,
-    height: 34,
-  },
-  timeText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '600',
-    minWidth: 42,
-    textAlign: 'center',
-  },
   toolRow: {
     flexDirection: 'row',
     justifyContent: 'space-around',
-    marginTop: 4,
-  },
-  toolBtn: {
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  toolText: {
-    color: '#E2E8F0',
-    fontSize: 11,
-    fontWeight: '600',
+    paddingTop: 2,
   },
   gestureHud: {
     position: 'absolute',

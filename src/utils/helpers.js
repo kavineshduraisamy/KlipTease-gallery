@@ -106,3 +106,35 @@ export function safeJsonParse(raw, fallback) {
     return fallback;
   }
 }
+
+export function groupMediaByFolder(items = [], fallbackName = 'Other') {
+  const map = new Map();
+  items.forEach((item) => {
+    const rawName = typeof item?.bucketName === 'string' ? item.bucketName.trim() : '';
+    const folderName = rawName || fallbackName;
+    const key = folderName.toLowerCase();
+    if (!map.has(key)) {
+      map.set(key, {
+        id: `folder_${key.replace(/[^a-z0-9]+/g, '_')}`,
+        name: folderName,
+        items: [],
+        totalSize: 0,
+        totalDuration: 0,
+        latestAdded: 0,
+        coverItem: null,
+        has4K: false,
+      });
+    }
+    const folder = map.get(key);
+    folder.items.push(item);
+    folder.totalSize += item.size || 0;
+    folder.totalDuration += item.duration || 0;
+    if (item.is4K) folder.has4K = true;
+    const added = item.dateAdded || item.dateModified || 0;
+    if (!folder.coverItem || added > folder.latestAdded) {
+      folder.latestAdded = added;
+      folder.coverItem = item;
+    }
+  });
+  return Array.from(map.values()).sort((a, b) => b.latestAdded - a.latestAdded || b.items.length - a.items.length);
+}

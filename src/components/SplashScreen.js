@@ -8,14 +8,14 @@ export default function SplashScreen({ onFinish }) {
   const containerOpacity = useRef(new Animated.Value(1)).current;
   const iconScale = useRef(new Animated.Value(0.86)).current;
   const iconOpacity = useRef(new Animated.Value(0)).current;
-  const footerOpacity = useRef(new Animated.Value(0)).current;
+  const nameOpacity = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     Animated.sequence([
       Animated.parallel([
         Animated.timing(iconOpacity, {
           toValue: 1,
-          duration: 360,
+          duration: 380,
           useNativeDriver: true,
         }),
         Animated.spring(iconScale, {
@@ -25,12 +25,12 @@ export default function SplashScreen({ onFinish }) {
           useNativeDriver: true,
         }),
       ]),
-      Animated.timing(footerOpacity, {
+      Animated.timing(nameOpacity, {
         toValue: 1,
-        duration: 300,
+        duration: 320,
         useNativeDriver: true,
       }),
-      Animated.delay(650),
+      Animated.delay(750),
       Animated.timing(containerOpacity, {
         toValue: 0,
         duration: 320,
@@ -39,7 +39,7 @@ export default function SplashScreen({ onFinish }) {
     ]).start(() => {
       onFinish?.();
     });
-  }, [containerOpacity, footerOpacity, iconOpacity, iconScale, onFinish]);
+  }, [containerOpacity, iconOpacity, iconScale, nameOpacity, onFinish]);
 
   return (
     <Animated.View style={[styles.container, { opacity: containerOpacity }]} pointerEvents="auto">
@@ -59,14 +59,18 @@ export default function SplashScreen({ onFinish }) {
         >
           <Image source={APP_ICON} style={styles.iconImg} resizeMode="contain" />
         </Animated.View>
+
+        <Animated.View style={[styles.titleBlock, { opacity: nameOpacity }]}>
+          <Text style={styles.brandName}>
+            KLIP<Text style={styles.brandRed}>TEASE</Text>
+          </Text>
+          <Text style={styles.subLabel}>4K MEDIA &amp; VAULT</Text>
+        </Animated.View>
       </View>
 
-      <Animated.View style={[styles.footer, { opacity: footerOpacity }]}>
-        <Text style={styles.brandFooter}>
-          KLIP<Text style={styles.brandRed}>TEASE</Text>
-        </Text>
-        <Text style={styles.subFooter}>4K MEDIA &amp; VAULT</Text>
-        <Text style={styles.devFooter}>DEVELOPED BY KAVINESH</Text>
+      <Animated.View style={[styles.footer, { opacity: nameOpacity }]}>
+        <Text style={styles.developedLabel}>Developed by</Text>
+        <Text style={styles.developerName}>Kavinesh</Text>
       </Animated.View>
     </Animated.View>
   );
@@ -101,31 +105,41 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
-  footer: {
+  titleBlock: {
     alignItems: 'center',
-    paddingBottom: 46,
-    gap: 4,
+    marginTop: 22,
   },
-  brandFooter: {
+  brandName: {
     color: '#18181B',
-    fontSize: 18,
+    fontSize: 28,
     fontWeight: '900',
-    letterSpacing: 4,
+    letterSpacing: 5,
   },
   brandRed: {
     color: '#E50914',
   },
-  subFooter: {
+  subLabel: {
     color: '#71717A',
     fontSize: 10,
     fontWeight: '700',
-    letterSpacing: 2.6,
-  },
-  devFooter: {
-    color: '#A1A1AA',
-    fontSize: 9,
-    fontWeight: '600',
-    letterSpacing: 1.8,
+    letterSpacing: 3,
     marginTop: 6,
+  },
+  footer: {
+    alignItems: 'center',
+    paddingBottom: 46,
+    gap: 2,
+  },
+  developedLabel: {
+    color: '#71717A',
+    fontSize: 12,
+    fontWeight: '500',
+    letterSpacing: 0.6,
+  },
+  developerName: {
+    color: '#18181B',
+    fontSize: 15,
+    fontWeight: '800',
+    letterSpacing: 2.2,
   },
 });
