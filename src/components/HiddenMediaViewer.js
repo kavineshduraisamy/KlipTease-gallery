@@ -77,6 +77,9 @@ export default function HiddenMediaViewer({
       setShowDeleteConfirm(false);
       setActionBusy(false);
       setSpeedIndex(2);
+      isSeekingRef.current = false;
+    } else {
+      isSeekingRef.current = false;
     }
   }, [visible, initialIndex, items.length]);
 
@@ -103,6 +106,7 @@ export default function HiddenMediaViewer({
     scaleAnim.setValue(1);
     translateX.setValue(0);
     translateY.setValue(0);
+    isSeekingRef.current = false;
     setCurrentTime(0);
     currentTimeRef.current = 0;
     setDuration((currentItem?.duration || 0) / 1000);
@@ -215,7 +219,8 @@ export default function HiddenMediaViewer({
   };
 
   const seekTo = (sec) => {
-    const target = Math.max(0, Math.min(sec, durationRef.current || sec));
+    const maxSec = durationRef.current > 0 ? durationRef.current : Math.max(sec, currentTimeRef.current);
+    const target = Math.max(0, Math.min(sec, maxSec));
     videoRef.current?.seek(target);
     currentTimeRef.current = target;
     setCurrentTime(target);
@@ -277,8 +282,8 @@ export default function HiddenMediaViewer({
     naturalSize.width || currentItem?.width || 0,
     naturalSize.height || currentItem?.height || 0,
   );
-  const sliderMax = duration > 0 ? duration : 1;
-  const sliderValue = duration > 0 ? Math.min(currentTime, duration) : 0;
+  const sliderMax = duration > 0 ? duration : Math.max(currentTime, 1);
+  const sliderValue = Math.max(0, Math.min(currentTime, sliderMax));
 
   return (
     <Modal
@@ -305,18 +310,22 @@ export default function HiddenMediaViewer({
           isVideo ? (
             <View style={styles.mediaArea}>
               <Video
+                key={currentItem.id}
                 ref={videoRef}
                 source={{ uri: currentItem.uri }}
                 style={StyleSheet.absoluteFill}
                 resizeMode="contain"
                 paused={paused || !visible}
                 rate={playbackRate}
+                progressUpdateInterval={250}
                 playInBackground={false}
                 ignoreSilentSwitch="ignore"
                 onLoad={(data) => {
-                  const dur = data.duration || 0;
-                  setDuration(dur);
-                  durationRef.current = dur;
+                  const dur = data.duration > 0 ? data.duration : durationRef.current;
+                  if (dur > 0) {
+                    setDuration(dur);
+                    durationRef.current = dur;
+                  }
                   if (data.naturalSize?.width && data.naturalSize?.height) {
                     setNaturalSize({
                       width: data.naturalSize.width,
@@ -328,7 +337,16 @@ export default function HiddenMediaViewer({
                   scheduleHide();
                 }}
                 onProgress={(data) => {
-                  if (!isSeekingRef.current) {
+                  if (
+                    durationRef.current <= 0 &&
+                    (data.seekableDuration > 0 || data.playableDuration > 0)
+                  ) {
+                    const inferredDur =
+                      data.seekableDuration > 0 ? data.seekableDuration : data.playableDuration;
+                    durationRef.current = inferredDur;
+                    setDuration(inferredDur);
+                  }
+                  if (!isSeekingRef.current && typeof data.currentTime === 'number') {
                     currentTimeRef.current = data.currentTime;
                     setCurrentTime(data.currentTime);
                   }
@@ -456,7 +474,7 @@ export default function HiddenMediaViewer({
               <>
                 {/* Row 1: Timeline */}
                 <View style={styles.sliderRow}>
-                  <Text style={styles.timeText}>{formatSeconds(sliderValue)}</Text>
+                  <Text style={styles.timeText}>{formatSeconds(currentTime)}</Text>
                   <Slider
                     style={styles.slider}
                     minimumValue={0}
@@ -469,7 +487,10 @@ export default function HiddenMediaViewer({
                       isSeekingRef.current = true;
                       clearHideTimer();
                     }}
-                    onValueChange={(val) => setCurrentTime(val)}
+                    onValueChange={(val) => {
+                      currentTimeRef.current = val;
+                      setCurrentTime(val);
+                    }}
                     onSlidingComplete={(val) => {
                       isSeekingRef.current = false;
                       seekTo(val);
@@ -587,7 +608,7 @@ export default function HiddenMediaViewer({
           <View style={styles.toastWrap} pointerEvents="none">
             <View style={[styles.toastPill, { backgroundColor: colors.card, borderColor: colors.primary, borderRadius: radii.md }]}>
               <Icon name="check" size={14} color={colors.primary} strokeWidth={2.4} />
-              <Text style={[typography.caption, { color: colors.text, fontWeight: '700' }]}>
+              <Text style={[typography.caption, styles.toastText, { color: colors.text }]}>
                 {toastMsg}
               </Text>
             </View>
@@ -841,6 +862,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 9,
     borderWidth: 1,
+  },
+  toastText: {
+    fontWeight: '700',
   },
   overlayBackdrop: {
     ...StyleSheet.absoluteFillObject,

@@ -189,8 +189,11 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
 
   const handleLoad = async (meta) => {
     setBuffering(false);
-    setDuration(meta.duration || 0);
-    durationRef.current = meta.duration || 0;
+    const loadedDur = meta.duration > 0 ? meta.duration : durationRef.current;
+    if (loadedDur > 0) {
+      setDuration(loadedDur);
+      durationRef.current = loadedDur;
+    }
     if (meta.naturalSize?.width && meta.naturalSize?.height) {
       setNaturalSize({
         width: meta.naturalSize.width,
@@ -213,7 +216,12 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
   };
 
   const handleProgress = (data) => {
-    if (!isSeeking) {
+    if (durationRef.current <= 0 && (data.seekableDuration > 0 || data.playableDuration > 0)) {
+      const inferred = data.seekableDuration > 0 ? data.seekableDuration : data.playableDuration;
+      durationRef.current = inferred;
+      setDuration(inferred);
+    }
+    if (!isSeeking && typeof data.currentTime === 'number') {
       setCurrentTime(data.currentTime);
       currentTimeRef.current = data.currentTime;
     }

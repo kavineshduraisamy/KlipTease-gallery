@@ -291,14 +291,39 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
             while (cursor.moveToNext() && count < 500) {
                 long id = cursor.getLong(idCol);
                 Uri uri = ContentUris.withAppendedId(collection, id);
+                long durMs = cursor.getLong(durCol);
                 int width = cursor.getInt(wCol);
                 int height = cursor.getInt(hCol);
+                if (durMs <= 0 || width <= 0 || height <= 0) {
+                    MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                    try {
+                        mmr.setDataSource(reactContext, uri);
+                        if (durMs <= 0) {
+                            String d = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                            if (d != null) durMs = (long) Double.parseDouble(d);
+                        }
+                        if (width <= 0) {
+                            String w = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
+                            if (w != null) width = Integer.parseInt(w);
+                        }
+                        if (height <= 0) {
+                            String h = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+                            if (h != null) height = Integer.parseInt(h);
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        try {
+                            mmr.release();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
                 WritableMap item = Arguments.createMap();
                 item.putString("id", "vid_" + id);
                 item.putString("uri", uri.toString());
                 item.putString("fileName", cursor.getString(nameCol) != null ? cursor.getString(nameCol) : ("video_" + id));
                 item.putDouble("size", (double) cursor.getLong(sizeCol));
-                item.putDouble("duration", (double) cursor.getLong(durCol));
+                item.putDouble("duration", (double) Math.max(0L, durMs));
                 item.putInt("width", width);
                 item.putInt("height", height);
                 item.putBoolean("is4K", Math.max(width, height) >= 3840 || Math.min(width, height) >= 2160);
@@ -1107,7 +1132,129 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
         map.putInt("height", obj.optInt("height", 0));
         map.putBoolean("is4K", obj.optBoolean("is4K", false));
         map.putDouble("addedAt", obj.optDouble("addedAt", 0));
+        map.putString("originalRelativePath", obj.optString("originalRelativePath", ""));
         return map;
+    }
+
+    private String normalizeRelativePath(String rawRel) {
+        if (rawRel == null) return "";
+        String clean = rawRel.replace('\\', '/').trim();
+        while (clean.startsWith("/")) clean = clean.substring(1);
+        if (clean.isEmpty()) return "";
+        if (!clean.endsWith("/")) clean = clean + "/";
+        return clean;
+    }
+
+    private String relativePathFromAbsolutePath(String absPath) {
+        if (absPath == null || absPath.isEmpty()) return "";
+        try {
+            File f = new File(absPath);
+            File parent = f.getParentFile();
+            if (parent == null) return "";
+            String parentPath = parent.getAbsolutePath().replace('\\', '/');
+            String extRoot = Environment.getExternalStorageDirectory().getAbsolutePath().replace('\\', '/');
+            if (parentPath.equals(extRoot)) return "";
+            if (parentPath.startsWith(extRoot + "/")) {
+                return normalizeRelativePath(parentPath.substring(extRoot.length() + 1));
+            }
+        } catch (Exception ignored) {
+        }
+        return "";
+    }
+
+    private void captureOriginalLocation(
+        ContentResolver resolver,
+        Uri sourceUri,
+        String fileName,
+        long fileSize,
+        JSONObject entry
+    ) {
+        String origPath = "";
+        String origRel = "";
+        long origDateAdded = 0L;
+        long origDateModified = 0L;
+
+        if ("file".equals(sourceUri.getScheme()) && sourceUri.getPath() != null) {
+            origPath = sourceUri.getPath();
+            origRel = relativePathFromAbsolutePath(origPath);
+        } else if (DocumentsContract.isDocumentUri(reactContext, sourceUri)
+            && "com.android.providers.downloads.documents".equals(sourceUri.getAuthority())) {
+            try {
+                String docId = DocumentsContract.getDocumentId(sourceUri);
+                if (docId != null && docId.startsWith("raw:")) {
+                    origPath = docId.substring(4);
+                    origRel = relativePathFromAbsolutePath(origPath);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        Uri mediaUri = resolveMediaStoreUri(sourceUri);
+        if (mediaUri == null && !origPath.isEmpty()) {
+            mediaUri = findMediaStoreByPathOrMeta(resolver, origPath, fileName, fileSize);
+        }
+        if (mediaUri == null) {
+            mediaUri = findMediaStoreByPathOrMeta(resolver, null, fileName, fileSize);
+        }
+
+        if (mediaUri != null) {
+            String[] cols = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                ? new String[]{
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    MediaStore.MediaColumns.DATA,
+                    MediaStore.MediaColumns.DATE_ADDED,
+                    MediaStore.MediaColumns.DATE_MODIFIED,
+                }
+                : new String[]{
+                    MediaStore.MediaColumns.DATA,
+                    MediaStore.MediaColumns.DATE_ADDED,
+                    MediaStore.MediaColumns.DATE_MODIFIED,
+                };
+            try (Cursor c = resolver.query(mediaUri, cols, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        int relIdx = c.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH);
+                        if (relIdx >= 0 && !c.isNull(relIdx)) {
+                            origRel = normalizeRelativePath(c.getString(relIdx));
+                        }
+                    }
+                    int dataIdx = c.getColumnIndex(MediaStore.MediaColumns.DATA);
+                    if (dataIdx >= 0 && !c.isNull(dataIdx)) {
+                        origPath = c.getString(dataIdx);
+                        if (origRel.isEmpty()) {
+                            origRel = relativePathFromAbsolutePath(origPath);
+                        }
+                    }
+                    int addedIdx = c.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED);
+                    if (addedIdx >= 0 && !c.isNull(addedIdx)) {
+                        origDateAdded = c.getLong(addedIdx);
+                    }
+                    int modIdx = c.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED);
+                    if (modIdx >= 0 && !c.isNull(modIdx)) {
+                        origDateModified = c.getLong(modIdx);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        try {
+            if (!origRel.isEmpty()) entry.put("originalRelativePath", origRel);
+            if (!origPath.isEmpty()) entry.put("originalPath", origPath);
+            if (origDateAdded > 0) entry.put("originalDateAdded", origDateAdded);
+            if (origDateModified > 0) entry.put("originalDateModified", origDateModified);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private String queryDataPath(ContentResolver resolver, Uri uri) {
+        try (Cursor c = resolver.query(uri, new String[]{MediaStore.MediaColumns.DATA}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) {
+                return c.getString(0);
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
     }
 
     private InputStream openSourceStream(ContentResolver resolver, Uri sourceUri) throws IOException {
@@ -1234,6 +1381,7 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
                 entry.put("height", finalH);
                 entry.put("is4K", is4K);
                 entry.put("addedAt", System.currentTimeMillis());
+                captureOriginalLocation(resolver, sourceUri, safeName, copiedBytes, entry);
 
                 synchronized (hiddenIndexLock) {
                     JSONArray arr = readHiddenIndex();
@@ -1356,25 +1504,104 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
                 boolean isVideo = "video".equals(target.optString("mediaType"));
                 String fileName = target.optString("fileName", (isVideo ? "video_" : "image_") + System.currentTimeMillis());
                 String mimeType = target.optString("mimeType", isVideo ? "video/mp4" : "image/jpeg");
+                long durMs = (long) Math.max(0, target.optDouble("duration", 0));
+                int width = Math.max(0, target.optInt("width", 0));
+                int height = Math.max(0, target.optInt("height", 0));
+                long origDateModified = target.optLong("originalDateModified", 0L);
+                String origRelPath = normalizeRelativePath(target.optString("originalRelativePath", ""));
+                String origPath = target.optString("originalPath", "");
+                if (origRelPath.isEmpty() && !origPath.isEmpty()) {
+                    origRelPath = relativePathFromAbsolutePath(origPath);
+                }
+
+                // Ensure real duration & dimensions are extracted before publishing back to MediaStore
+                if (isVideo && (durMs <= 0 || width <= 0 || height <= 0)) {
+                    MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                    try {
+                        mmr.setDataSource(hiddenFile.getAbsolutePath());
+                        if (durMs <= 0) {
+                            String d = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                            if (d != null) durMs = (long) Double.parseDouble(d);
+                        }
+                        if (width <= 0) {
+                            String w = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
+                            if (w != null) width = Integer.parseInt(w);
+                        }
+                        if (height <= 0) {
+                            String h = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+                            if (h != null) height = Integer.parseInt(h);
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        try {
+                            mmr.release();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                } else if (!isVideo && (width <= 0 || height <= 0)) {
+                    BitmapFactory.Options bounds = new BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    BitmapFactory.decodeFile(hiddenFile.getAbsolutePath(), bounds);
+                    if (bounds.outWidth > 0) width = bounds.outWidth;
+                    if (bounds.outHeight > 0) height = bounds.outHeight;
+                }
+
                 ContentResolver resolver = reactContext.getContentResolver();
+                String fallbackRelPath = (isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES) + "/KlipTease/";
+                String restoredAbsPath = null;
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    Uri collection = isVideo
-                        ? MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                        : MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-                    ContentValues values = new ContentValues();
-                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
-                    values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
-                    values.put(
-                        MediaStore.MediaColumns.RELATIVE_PATH,
-                        (isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES) + "/KlipTease"
-                    );
-                    values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                    Uri inserted = null;
+                    String[] relCandidates = (!origRelPath.isEmpty() && !origRelPath.equalsIgnoreCase(fallbackRelPath))
+                        ? new String[]{origRelPath, fallbackRelPath}
+                        : new String[]{fallbackRelPath};
 
-                    Uri inserted = resolver.insert(collection, values);
+                    for (String relCandidate : relCandidates) {
+                        boolean isDownloadFolder = relCandidate.toLowerCase().startsWith("download");
+                        Uri[] collections;
+                        if (isDownloadFolder) {
+                            collections = new Uri[]{
+                                MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                                isVideo
+                                    ? MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                                    : MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                            };
+                        } else {
+                            collections = new Uri[]{
+                                isVideo
+                                    ? MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                                    : MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                            };
+                        }
+
+                        for (Uri col : collections) {
+                            try {
+                                ContentValues values = new ContentValues();
+                                values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+                                values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
+                                values.put(MediaStore.MediaColumns.RELATIVE_PATH, relCandidate);
+                                values.put(MediaStore.MediaColumns.SIZE, hiddenFile.length());
+                                if (width > 0) values.put(MediaStore.MediaColumns.WIDTH, width);
+                                if (height > 0) values.put(MediaStore.MediaColumns.HEIGHT, height);
+                                if (isVideo && durMs > 0) values.put(MediaStore.Video.Media.DURATION, durMs);
+                                if (origDateModified > 0) values.put(MediaStore.MediaColumns.DATE_MODIFIED, origDateModified);
+                                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+
+                                Uri attempt = resolver.insert(col, values);
+                                if (attempt != null) {
+                                    inserted = attempt;
+                                    break;
+                                }
+                            } catch (Exception ignored) {
+                            }
+                        }
+                        if (inserted != null) break;
+                    }
+
                     if (inserted == null) {
                         throw new IOException("Unable to create gallery entry.");
                     }
+
                     try (InputStream in = new FileInputStream(hiddenFile);
                          OutputStream out = resolver.openOutputStream(inserted)) {
                         if (out == null) throw new IOException("Unable to write restored file.");
@@ -1385,16 +1612,38 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
                         }
                         out.flush();
                     }
-                    values.clear();
-                    values.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                    resolver.update(inserted, values, null, null);
+
+                    ContentValues publish = new ContentValues();
+                    publish.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                    publish.put(MediaStore.MediaColumns.SIZE, hiddenFile.length());
+                    if (width > 0) publish.put(MediaStore.MediaColumns.WIDTH, width);
+                    if (height > 0) publish.put(MediaStore.MediaColumns.HEIGHT, height);
+                    if (isVideo && durMs > 0) publish.put(MediaStore.Video.Media.DURATION, durMs);
+                    if (origDateModified > 0) publish.put(MediaStore.MediaColumns.DATE_MODIFIED, origDateModified);
+                    try {
+                        resolver.update(inserted, publish, null, null);
+                    } catch (Exception ignored) {
+                        ContentValues minimal = new ContentValues();
+                        minimal.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                        resolver.update(inserted, minimal, null, null);
+                    }
+                    restoredAbsPath = queryDataPath(resolver, inserted);
                 } else {
-                    File pubDir = new File(
-                        Environment.getExternalStoragePublicDirectory(
-                            isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES
-                        ),
-                        "KlipTease"
-                    );
+                    File pubDir = null;
+                    if (!origPath.isEmpty()) {
+                        File origParent = new File(origPath).getParentFile();
+                        if (origParent != null && (origParent.exists() || origParent.mkdirs()) && origParent.canWrite()) {
+                            pubDir = origParent;
+                        }
+                    }
+                    if (pubDir == null) {
+                        pubDir = new File(
+                            Environment.getExternalStoragePublicDirectory(
+                                isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES
+                            ),
+                            "KlipTease"
+                        );
+                    }
                     if (!pubDir.exists()) pubDir.mkdirs();
                     File dest = new File(pubDir, fileName);
                     if (dest.exists()) {
@@ -1409,7 +1658,23 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
                         }
                         out.flush();
                     }
-                    notifyMediaRemoved(dest.getAbsolutePath());
+                    if (origDateModified > 0) {
+                        dest.setLastModified(origDateModified * 1000L);
+                    }
+                    restoredAbsPath = dest.getAbsolutePath();
+                }
+
+                // Force MediaStore to index duration/resolution/thumbnail for the restored file
+                if (restoredAbsPath != null && !restoredAbsPath.isEmpty()) {
+                    try {
+                        MediaScannerConnection.scanFile(
+                            reactContext,
+                            new String[]{restoredAbsPath},
+                            new String[]{mimeType},
+                            null
+                        );
+                    } catch (Exception ignored) {
+                    }
                 }
 
                 // Remove hidden copy & thumbnail after successful restore
