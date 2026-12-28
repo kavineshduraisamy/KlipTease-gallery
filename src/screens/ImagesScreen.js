@@ -108,8 +108,15 @@ export default function ImagesScreen({ navigation, media }) {
       {
         text: 'Hide in Hidden Album',
         onPress: async () => {
-          if (!vault.status.isSetup || !vault.status.isUnlocked) {
-            navigation.navigate('SecureVault');
+          if (!vault.status.isSetup) {
+            showDialog(
+              'Set Up Hidden Album',
+              'Create a 4-digit passcode first to hide images in your Hidden Album.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Set Passcode', onPress: () => navigation.navigate('SecureVault') },
+              ],
+            );
             return;
           }
           setEncrypting(true);

@@ -24,6 +24,7 @@ import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.ParcelFileDescriptor;
 import android.os.StatFs;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
@@ -108,7 +109,11 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
                     } catch (Exception ignored) {
                     }
                 }
-                p.resolve(readDocumentInfo(uri));
+                try {
+                    p.resolve(readDocumentInfo(uri));
+                } catch (Exception e) {
+                    p.reject("PICK_ERROR", "Unable to read selected file (" + e.getClass().getSimpleName() + ").");
+                }
             } else if (requestCode == REQUEST_DELETE_MEDIA && deletePromise != null) {
                 Promise p = deletePromise;
                 deletePromise = null;
@@ -129,12 +134,62 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
         return MODULE_NAME;
     }
 
+    private String inferMimeFromName(String fileName) {
+        if (fileName == null || !fileName.contains(".")) return null;
+        String ext = fileName.substring(fileName.lastIndexOf('.') + 1).toLowerCase().trim();
+        switch (ext) {
+            case "mp4":
+            case "m4v":
+                return "video/mp4";
+            case "mkv":
+                return "video/x-matroska";
+            case "mov":
+                return "video/quicktime";
+            case "avi":
+                return "video/x-msvideo";
+            case "webm":
+                return "video/webm";
+            case "3gp":
+                return "video/3gpp";
+            case "ts":
+                return "video/mp2t";
+            case "flv":
+                return "video/x-flv";
+            case "wmv":
+                return "video/x-ms-wmv";
+            case "jpg":
+            case "jpeg":
+                return "image/jpeg";
+            case "png":
+                return "image/png";
+            case "webp":
+                return "image/webp";
+            case "gif":
+                return "image/gif";
+            case "bmp":
+                return "image/bmp";
+            case "heic":
+                return "image/heic";
+            case "heif":
+                return "image/heif";
+            case "avif":
+                return "image/avif";
+            default:
+                return null;
+        }
+    }
+
     private WritableMap readDocumentInfo(Uri uri) {
         WritableMap map = Arguments.createMap();
         ContentResolver resolver = reactContext.getContentResolver();
-        String name = "media_file";
+        String name = null;
         long size = 0L;
-        String mimeType = resolver.getType(uri);
+        String mimeType = null;
+
+        try {
+            mimeType = resolver.getType(uri);
+        } catch (Exception ignored) {
+        }
 
         try (Cursor cursor = resolver.query(uri, new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
             if (cursor != null && cursor.moveToFirst()) {
@@ -150,10 +205,31 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
         } catch (Exception ignored) {
         }
 
+        if (name == null || name.trim().isEmpty()) {
+            String last = uri.getLastPathSegment();
+            if (last != null && !last.trim().isEmpty()) {
+                int slash = last.lastIndexOf('/');
+                name = slash >= 0 ? last.substring(slash + 1) : last;
+                int colon = name.lastIndexOf(':');
+                if (colon >= 0 && colon < name.length() - 1) {
+                    name = name.substring(colon + 1);
+                }
+            } else {
+                name = "media_file";
+            }
+        }
+
+        if (mimeType == null || mimeType.isEmpty() || "application/octet-stream".equals(mimeType)) {
+            String inferred = inferMimeFromName(name);
+            if (inferred != null) {
+                mimeType = inferred;
+            }
+        }
+
         boolean isVideo = mimeType != null && mimeType.startsWith("video/");
         map.putString("uri", uri.toString());
         map.putString("fileName", name);
-        map.putString("mimeType", mimeType != null ? mimeType : (isVideo ? "video/mp4" : "image/jpeg"));
+        map.putString("mimeType", mimeType != null && !mimeType.isEmpty() ? mimeType : (isVideo ? "video/mp4" : "image/jpeg"));
         map.putDouble("size", (double) size);
         map.putString("mediaType", isVideo ? "video" : "image");
         return map;
@@ -450,7 +526,14 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
                 | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
         );
-        activity.startActivityForResult(intent, REQUEST_PICK_MEDIA);
+        activity.runOnUiThread(() -> {
+            try {
+                activity.startActivityForResult(intent, REQUEST_PICK_MEDIA);
+            } catch (Exception e) {
+                pickPromise = null;
+                promise.reject("PICK_ERROR", "Unable to open file picker (" + e.getClass().getSimpleName() + ").");
+            }
+        });
     }
 
     @ReactMethod
@@ -483,8 +566,58 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
         }
     }
 
+    private Uri findMediaStoreByPathOrMeta(ContentResolver resolver, String filePath, String displayName, long fileSize) {
+        // 1. Lookup by exact file path (_DATA) on Images then Video
+        if (filePath != null && !filePath.isEmpty()) {
+            Uri[] collections = new Uri[]{
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            };
+            for (Uri col : collections) {
+                try (Cursor c = resolver.query(
+                    col,
+                    new String[]{MediaStore.MediaColumns._ID},
+                    MediaStore.MediaColumns.DATA + "=?",
+                    new String[]{filePath},
+                    null
+                )) {
+                    if (c != null && c.moveToFirst()) {
+                        long id = c.getLong(0);
+                        return ContentUris.withAppendedId(col, id);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
+        // 2. Fallback lookup by DISPLAY_NAME + SIZE
+        if (displayName != null && !displayName.isEmpty() && fileSize > 0) {
+            Uri[] collections = new Uri[]{
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            };
+            for (Uri col : collections) {
+                try (Cursor c = resolver.query(
+                    col,
+                    new String[]{MediaStore.MediaColumns._ID},
+                    MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.SIZE + "=?",
+                    new String[]{displayName, String.valueOf(fileSize)},
+                    null
+                )) {
+                    if (c != null && c.moveToFirst()) {
+                        long id = c.getLong(0);
+                        return ContentUris.withAppendedId(col, id);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return null;
+    }
+
     private Uri resolveMediaStoreUri(Uri uri) {
         if (uri == null) return null;
+        ContentResolver resolver = reactContext.getContentResolver();
         if ("content".equals(uri.getScheme()) && "media".equals(uri.getAuthority())) {
             return uri;
         }
@@ -496,10 +629,15 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
                 }
             } catch (Exception ignored) {
             }
-            // Fallback manual mapping for com.android.providers.media.documents URIs
-            if ("com.android.providers.media.documents".equals(uri.getAuthority())) {
+            String authority = uri.getAuthority();
+            String docId = null;
+            try {
+                docId = DocumentsContract.getDocumentId(uri);
+            } catch (Exception ignored) {
+            }
+
+            if ("com.android.providers.media.documents".equals(authority) && docId != null) {
                 try {
-                    String docId = DocumentsContract.getDocumentId(uri);
                     String[] parts = docId.split(":");
                     if (parts.length == 2) {
                         String type = parts[0];
@@ -512,7 +650,41 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
                     }
                 } catch (Exception ignored) {
                 }
+            } else if ("com.android.providers.downloads.documents".equals(authority) && docId != null) {
+                if (docId.startsWith("raw:")) {
+                    String rawPath = docId.substring(4);
+                    Uri found = findMediaStoreByPathOrMeta(resolver, rawPath, null, 0);
+                    if (found != null) return found;
+                } else if (docId.startsWith("msf:")) {
+                    try {
+                        long id = Long.parseLong(docId.substring(4));
+                        Uri imgUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id);
+                        try (Cursor c = resolver.query(imgUri, new String[]{MediaStore.MediaColumns._ID}, null, null, null)) {
+                            if (c != null && c.moveToFirst()) return imgUri;
+                        } catch (Exception ignored) {
+                        }
+                        Uri vidUri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id);
+                        try (Cursor c = resolver.query(vidUri, new String[]{MediaStore.MediaColumns._ID}, null, null, null)) {
+                            if (c != null && c.moveToFirst()) return vidUri;
+                        } catch (Exception ignored) {
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
             }
+        }
+
+        // Last-resort lookup by DISPLAY_NAME + SIZE (handles OEM galleries / Google Photos / File Managers)
+        try (Cursor cursor = resolver.query(uri, new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                int sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE);
+                String name = nameIdx >= 0 && !cursor.isNull(nameIdx) ? cursor.getString(nameIdx) : null;
+                long size = sizeIdx >= 0 && !cursor.isNull(sizeIdx) ? cursor.getLong(sizeIdx) : 0L;
+                Uri found = findMediaStoreByPathOrMeta(resolver, null, name, size);
+                if (found != null) return found;
+            }
+        } catch (Exception ignored) {
         }
         return null;
     }
@@ -542,25 +714,37 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
                 return;
             }
 
-            // 2. Try MediaStore.createDeleteRequest on Android 11+ (handles MediaStore & media.documents URIs)
+            // 2. Try MediaStore.createDeleteRequest on Android 11+ (handles MediaStore, media.documents, downloads, & OEM URIs)
             Uri mediaUri = resolveMediaStoreUri(uri);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mediaUri != null) {
                 Activity activity = reactContext.getCurrentActivity();
-                if (activity == null) {
-                    promise.reject("NO_ACTIVITY", "No activity available for delete confirmation.");
-                    return;
+                if (activity != null) {
+                    try {
+                        PendingIntent pi = MediaStore.createDeleteRequest(resolver, Collections.singletonList(mediaUri));
+                        if (deletePromise != null) {
+                            deletePromise.resolve(false);
+                        }
+                        deletePromise = promise;
+                        activity.runOnUiThread(() -> {
+                            try {
+                                activity.startIntentSenderForResult(
+                                    pi.getIntentSender(),
+                                    REQUEST_DELETE_MEDIA,
+                                    null, 0, 0, 0, null
+                                );
+                            } catch (Exception e) {
+                                if (deletePromise != null) {
+                                    Promise p = deletePromise;
+                                    deletePromise = null;
+                                    p.reject("DELETE_ERROR", "Unable to open delete confirmation (" + e.getClass().getSimpleName() + ").");
+                                }
+                            }
+                        });
+                        return;
+                    } catch (Exception ignored) {
+                        // Fall through to DocumentsContract / ContentResolver delete
+                    }
                 }
-                if (deletePromise != null) {
-                    deletePromise.resolve(false);
-                }
-                deletePromise = promise;
-                PendingIntent pi = MediaStore.createDeleteRequest(resolver, Collections.singletonList(mediaUri));
-                activity.startIntentSenderForResult(
-                    pi.getIntentSender(),
-                    REQUEST_DELETE_MEDIA,
-                    null, 0, 0, 0, null
-                );
-                return;
             }
 
             // 3. Try DocumentsContract.deleteDocument for SAF/Downloads/File Manager URIs
@@ -836,7 +1020,18 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
             fos.flush();
         }
         if (indexFile.exists()) indexFile.delete();
-        tmpFile.renameTo(indexFile);
+        if (!tmpFile.renameTo(indexFile)) {
+            try (InputStream in = new FileInputStream(tmpFile);
+                 OutputStream out = new FileOutputStream(indexFile)) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                }
+                out.flush();
+            }
+            tmpFile.delete();
+        }
     }
 
     private String sanitizeExtension(String fileName, String mimeType) {
@@ -890,7 +1085,7 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
                 fos.flush();
             }
             return thumbFile;
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
             return null;
         } finally {
             if (bmp != null && !bmp.isRecycled()) bmp.recycle();
@@ -913,6 +1108,22 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
         map.putBoolean("is4K", obj.optBoolean("is4K", false));
         map.putDouble("addedAt", obj.optDouble("addedAt", 0));
         return map;
+    }
+
+    private InputStream openSourceStream(ContentResolver resolver, Uri sourceUri) throws IOException {
+        if ("file".equals(sourceUri.getScheme()) && sourceUri.getPath() != null) {
+            return new FileInputStream(new File(sourceUri.getPath()));
+        }
+        try {
+            InputStream in = resolver.openInputStream(sourceUri);
+            if (in != null) return in;
+        } catch (Exception ignored) {
+        }
+        ParcelFileDescriptor pfd = resolver.openFileDescriptor(sourceUri, "r");
+        if (pfd != null) {
+            return new ParcelFileDescriptor.AutoCloseInputStream(pfd);
+        }
+        throw new IOException("Unable to open selected file.");
     }
 
     @ReactMethod
@@ -949,11 +1160,8 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
                 destFile = new File(targetDir, id + "." + ext);
 
                 long copiedBytes = 0L;
-                try (InputStream in = resolver.openInputStream(sourceUri);
+                try (InputStream in = openSourceStream(resolver, sourceUri);
                      OutputStream out = new FileOutputStream(destFile)) {
-                    if (in == null) {
-                        throw new IOException("Unable to open selected file.");
-                    }
                     byte[] buf = new byte[64 * 1024];
                     int n;
                     while ((n = in.read(buf)) > 0) {
@@ -1017,6 +1225,9 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
                 if (thumbFile != null && thumbFile.exists()) {
                     entry.put("thumbnail", "file://" + thumbFile.getAbsolutePath());
                 }
+                if (Double.isNaN(finalDur) || Double.isInfinite(finalDur) || finalDur < 0) {
+                    finalDur = 0;
+                }
                 entry.put("size", copiedBytes);
                 entry.put("duration", finalDur);
                 entry.put("width", finalW);
@@ -1062,7 +1273,12 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
             } catch (Exception e) {
                 if (destFile != null && destFile.exists()) destFile.delete();
                 if (thumbFile != null && thumbFile.exists()) thumbFile.delete();
-                promise.reject("HIDE_ERROR", "Unable to move file to Hidden Album (" + e.getClass().getSimpleName() + ").");
+                promise.reject(
+                    "HIDE_ERROR",
+                    "Unable to move file to Hidden Album (" + e.getClass().getSimpleName()
+                        + (e.getMessage() != null && !e.getMessage().isEmpty() ? ": " + e.getMessage() : "")
+                        + ")."
+                );
             }
         });
     }

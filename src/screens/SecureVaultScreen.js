@@ -17,6 +17,7 @@ import CustomHeader from '../components/CustomHeader';
 import EmptyState from '../components/EmptyState';
 import LoadingIndicator from '../components/LoadingIndicator';
 import PasscodePad from '../components/PasscodePad';
+import HiddenMediaViewer from '../components/HiddenMediaViewer';
 import Icon from '../components/Icon';
 import HiddenAlbumService from '../services/HiddenAlbumService';
 import MediaService from '../services/MediaService';
@@ -53,6 +54,7 @@ export default function SecureVaultScreen({ navigation, onMediaChanged, onMediaH
   const [category, setCategory] = useState('all'); // 'all' | 'photos' | 'videos'
   const [hiddenPhotos, setHiddenPhotos] = useState([]);
   const [hiddenVideos, setHiddenVideos] = useState([]);
+  const [viewerState, setViewerState] = useState({ visible: false, type: 'image', index: 0 });
   const [busyMessage, setBusyMessage] = useState(null);
 
   // Embedded Create / Unlock passcode state
@@ -248,10 +250,10 @@ export default function SecureVaultScreen({ navigation, onMediaChanged, onMediaH
           ],
         );
       }
-    } catch {
+    } catch (err) {
       showDialog(
         'Hidden Copy Saved',
-        `"${fileName}" is inside Hidden Album. Please delete the original manually from your Gallery or File Manager.`,
+        `"${fileName}" is inside Hidden Album, but the original could not be removed automatically (${err?.message || 'system restriction'}). Please delete the original manually from your Gallery or File Manager.`,
       );
     }
   };
@@ -306,24 +308,58 @@ export default function SecureVaultScreen({ navigation, onMediaChanged, onMediaH
     }
   };
 
+  useEffect(() => {
+    if (!status.isUnlocked && viewerState.visible) {
+      setViewerState((prev) => ({ ...prev, visible: false }));
+    }
+  }, [status.isUnlocked, viewerState.visible]);
+
   const openPhoto = (item) => {
     const idx = Math.max(0, hiddenPhotos.findIndex((p) => p.id === item.id));
-    navigation.navigate('ImageViewer', {
-      item,
-      gallery: hiddenPhotos.length ? hiddenPhotos : [item],
-      initialIndex: idx,
-      isVaultItem: true,
-    });
+    setViewerState({ visible: true, type: 'image', index: idx });
   };
 
   const openVideo = (item) => {
     const idx = Math.max(0, hiddenVideos.findIndex((v) => v.id === item.id));
-    navigation.navigate('VideoPlayer', {
-      item,
-      playlist: hiddenVideos.length ? hiddenVideos : [item],
-      initialIndex: idx,
-      isVaultItem: true,
-    });
+    setViewerState({ visible: true, type: 'video', index: idx });
+  };
+
+  const closeViewer = useCallback(() => {
+    setViewerState((prev) => ({ ...prev, visible: false }));
+  }, []);
+
+  const restoreHiddenItem = async (item, { silent = false } = {}) => {
+    if (!silent) setBusyMessage('Restoring to Gallery...');
+    try {
+      await HiddenAlbumService.unhideMediaFile(item.id);
+      await loadHidden();
+      onMediaChanged?.();
+      if (!silent) {
+        showDialog(
+          'Restored to Gallery',
+          `"${item.fileName}" has been restored back to your phone Gallery.`,
+        );
+      }
+      return true;
+    } catch (err) {
+      if (!silent) {
+        showDialog('Restore Failed', err.message || 'Unable to restore file.');
+      }
+      return false;
+    } finally {
+      if (!silent) setBusyMessage(null);
+    }
+  };
+
+  const shareHiddenItem = (item) => {
+    runWithExternalDialog(() =>
+      MediaService.shareFile(item.uri, item.mimeType).catch(() => {}),
+    );
+  };
+
+  const deleteHiddenItemNow = async (item) => {
+    await HiddenAlbumService.deleteHiddenMedia(item.id);
+    await loadHidden();
   };
 
   const handleItemOptions = (item) => {
@@ -334,29 +370,11 @@ export default function SecureVaultScreen({ navigation, onMediaChanged, onMediaH
       },
       {
         text: 'Unhide (Restore to Gallery)',
-        onPress: async () => {
-          setBusyMessage('Restoring to Gallery...');
-          try {
-            await HiddenAlbumService.unhideMediaFile(item.id);
-            await loadHidden();
-            onMediaChanged?.();
-            showDialog(
-              'Restored to Gallery',
-              `"${item.fileName}" has been restored back to your phone Gallery.`,
-            );
-          } catch (err) {
-            showDialog('Restore Failed', err.message || 'Unable to restore file.');
-          } finally {
-            setBusyMessage(null);
-          }
-        },
+        onPress: () => restoreHiddenItem(item),
       },
       {
         text: 'Share',
-        onPress: () =>
-          runWithExternalDialog(() =>
-            MediaService.shareFile(item.uri, item.mimeType).catch(() => {}),
-          ),
+        onPress: () => shareHiddenItem(item),
       },
       {
         text: 'Delete Permanently',
@@ -367,10 +385,7 @@ export default function SecureVaultScreen({ navigation, onMediaChanged, onMediaH
             {
               text: 'Delete',
               style: 'destructive',
-              onPress: async () => {
-                await HiddenAlbumService.deleteHiddenMedia(item.id);
-                await loadHidden();
-              },
+              onPress: () => deleteHiddenItemNow(item),
             },
           ]);
         },
@@ -737,6 +752,17 @@ export default function SecureVaultScreen({ navigation, onMediaChanged, onMediaH
       >
         <Icon name="plus" size={26} color="#FFFFFF" strokeWidth={2.4} />
       </TouchableOpacity>
+
+      <HiddenMediaViewer
+        visible={viewerState.visible}
+        mediaType={viewerState.type}
+        items={viewerState.type === 'video' ? hiddenVideos : hiddenPhotos}
+        initialIndex={viewerState.index}
+        onClose={closeViewer}
+        onRestore={restoreHiddenItem}
+        onShare={shareHiddenItem}
+        onDelete={deleteHiddenItemNow}
+      />
     </SafeAreaView>
   );
 }
