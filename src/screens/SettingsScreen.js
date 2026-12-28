@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Linking,
   Modal,
   ScrollView,
   StyleSheet,
@@ -97,6 +98,15 @@ export default function SettingsScreen({ navigation }) {
   };
 
   const speedLabel = `${settings.defaultPlaybackSpeed}x`;
+  const handleOpenLinkedIn = () => {
+    Linking.openURL(APP_INFO.linkedInUrl).catch(() => {
+      showDialog(
+        'LinkedIn',
+        `Unable to open browser automatically.\n\n${APP_INFO.linkedInUrl}`,
+      );
+    });
+  };
+
   const autoLockLabel =
     AUTO_LOCK_OPTIONS.find((o) => o.value === settings.autoLockTimeoutSeconds)?.label ||
     'Immediately';
@@ -377,7 +387,7 @@ export default function SettingsScreen({ navigation }) {
               showDialog(
                 `About ${APP_INFO.name}`,
                 `${APP_INFO.name} v${APP_INFO.version} (${APP_INFO.buildNumber})\n` +
-                  `Developed by ${APP_INFO.developer}\n\n` +
+                  `Developed by ${APP_INFO.developerFullName} (${APP_INFO.developerRole})\n\n` +
                   '100% offline-first 4K media player with a private Hidden Album. No personal data is stored online or in the cloud.',
               )
             }
@@ -385,8 +395,34 @@ export default function SettingsScreen({ navigation }) {
             typography={typography}
             divider
           />
-          <InfoRow label="Developed by" value={APP_INFO.developer} colors={colors} typography={typography} divider />
           <InfoRow label="Version" value={`${APP_INFO.version} (${APP_INFO.buildNumber})`} colors={colors} typography={typography} divider />
+        </Card>
+
+        {/* Developed By */}
+        <SectionTitle title="Developed By" icon="user" colors={colors} typography={typography} />
+        <Card colors={colors} radii={radii}>
+          <InfoRow
+            label="Developer"
+            value={APP_INFO.developerFullName}
+            colors={colors}
+            typography={typography}
+          />
+          <InfoRow
+            label="Role"
+            value={APP_INFO.developerRole}
+            colors={colors}
+            typography={typography}
+            divider
+          />
+          <NavRow
+            icon="linkedin"
+            label="LinkedIn"
+            value="kavineshduraisamy"
+            onPress={handleOpenLinkedIn}
+            colors={colors}
+            typography={typography}
+            divider
+          />
         </Card>
         <View style={styles.creditFooter}>
           <Text style={[typography.micro, { color: colors.textMuted }]}>

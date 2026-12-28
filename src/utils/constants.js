@@ -1,6 +1,9 @@
 export const APP_INFO = {
   name: 'KlipTease',
   developer: 'Kavinesh',
+  developerFullName: 'Kavinesh Duraisamy',
+  developerRole: 'Single Developer',
+  linkedInUrl: 'https://www.linkedin.com/in/kavineshduraisamy/',
   version: '1.0.0',
   buildNumber: '1',
 };

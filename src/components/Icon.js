@@ -448,6 +448,23 @@ export default function Icon({ name, size = 22, color = '#F5F7FA', strokeWidth =
           <Line x1="18" y1="15" x2="21.5" y2="15" {...strokeProps} />
         </Svg>
       );
+    case 'user':
+      return (
+        <Svg {...props}>
+          <Circle cx="12" cy="8" r="4" {...strokeProps} />
+          <Path d="M4 20.5a8 8 0 0 1 16 0" {...strokeProps} />
+        </Svg>
+      );
+    case 'linkedin':
+      return (
+        <Svg {...props}>
+          <Rect x="3" y="3" width="18" height="18" rx="3" {...strokeProps} />
+          <Line x1="8" y1="11" x2="8" y2="16.5" {...strokeProps} />
+          <Circle cx="8" cy="7.7" r="1" fill={color} />
+          <Path d="M12 16.5V11" {...strokeProps} />
+          <Path d="M12 13.2a2.5 2.5 0 0 1 5 0v3.3" {...strokeProps} />
+        </Svg>
+      );
     default:
       return (
         <Svg {...props}>
