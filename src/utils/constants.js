@@ -3,9 +3,6 @@ export const APP_INFO = {
   developer: 'Kavinesh',
   version: '1.0.0',
   buildNumber: '1',
-  encryptionSpec: 'AES-256-GCM (Chunked 1 MB Streaming)',
-  kdfSpec: 'PBKDF2-HMAC-SHA256 (210,000 iterations)',
-  keystoreSpec: 'Android Keystore / iOS Keychain (Layered Wrapping)',
 };
 
 export const PRIVACY_POLICY_TEXT =
@@ -15,14 +12,12 @@ export const PRIVACY_POLICY_TEXT =
   'KlipTease operates completely offline. Your photos, videos, thumbnails, favorites, playback positions, passcodes, and encryption keys are NEVER uploaded to any cloud server or online database by this app.\n\n' +
   '2. No Data Collection or Tracking\n' +
   'We do not collect, store, sell, or transmit any personal information. There are no mandatory user accounts, no advertisements, no analytics SDKs, and no background telemetry.\n\n' +
-  '3. On-Device Hardware-Backed Encryption\n' +
-  'Files placed inside the Secure Vault are encrypted locally using chunked AES-256-GCM authenticated encryption. Your 4-digit passcode is never stored in plain text or AsyncStorage—it is stretched using PBKDF2-HMAC-SHA256 (210,000 iterations) and layered with Android Keystore / iOS Keychain hardware-protected keys. Decrypted temporary viewing files are automatically wiped when closed or when the app moves to the background.\n\n' +
+  '3. On-Device Hidden Album\n' +
+  'Photos and videos moved into the Hidden Album are stored privately inside app-only storage with .nomedia protection so other gallery apps and file managers cannot display them. Access is guarded by your 4-digit passcode and optional biometric unlock.\n\n' +
   '4. Device Permissions\n' +
-  'Media storage permissions are used solely to scan, display, and play your local images and videos on your device. Biometric permission is used only if you enable biometric unlock for the Secure Vault.\n\n' +
-  '5. Optional User-Controlled Backup\n' +
-  'Optional encrypted backup is disabled by default. Nothing ever leaves your device unless you explicitly accept consent and enter your own HTTPS server endpoint—and even then, only AES-256-GCM encrypted ciphertext blobs are transmitted.\n\n' +
-  '6. Your Control\n' +
-  'All app preferences and vault contents remain strictly on your device and can be cleared or permanently reset at any time from Settings.\n\n' +
+  'Media storage permissions are used solely to scan, display, and play your local images and videos on your device. Biometric permission is used only if you enable biometric unlock for the Hidden Album.\n\n' +
+  '5. Your Control\n' +
+  'All app preferences and hidden album contents remain strictly on your device and can be restored, cleared, or permanently deleted at any time from Settings.\n\n' +
   '© KlipTease · Developed by Kavinesh';
 
 // Only non-sensitive preferences & gallery UI state live in AsyncStorage.
@@ -33,8 +28,6 @@ export const STORAGE_KEYS = {
   RECENT_VIDEOS: '@kliptease/recent_videos_v1',
   RECENT_IMAGES: '@kliptease/recent_images_v1',
   FAVORITE_IMAGES: '@kliptease/favorite_images_v1',
-  CLOUD_QUEUE: '@kliptease/cloud_backup_queue_v1',
-  CLOUD_HISTORY: '@kliptease/cloud_backup_history_v1',
 };
 
 export const PLAYBACK_SPEEDS = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
@@ -75,10 +68,6 @@ export const DEFAULT_SETTINGS = {
   encryptionEnabled: false,
   autoLockTimeoutSeconds: 0,
   language: 'en',
-  cloudBackupEnabled: false,
-  cloudEndpoint: '',
-  cloudConsentAccepted: false,
-  cloudWifiOnly: true,
 };
 
 export const SUPPORTED_VIDEO_EXTENSIONS = [

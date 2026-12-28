@@ -5,7 +5,6 @@ import {
   StyleSheet,
   Switch,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -18,7 +17,6 @@ import CustomHeader from '../components/CustomHeader';
 import Icon from '../components/Icon';
 import MediaService from '../services/MediaService';
 import EncryptionService from '../services/EncryptionService';
-import CloudBackupService from '../services/CloudBackupService';
 import { openAppSettings } from '../services/PermissionService';
 import { ACCENT_PRESETS } from '../theme/colors';
 import {
@@ -30,32 +28,25 @@ import {
   RECOVERY_POLICY_TEXT,
   SUBTITLE_SIZES,
 } from '../utils/constants';
-import { formatDate, formatFileSize } from '../utils/helpers';
+import { formatFileSize } from '../utils/helpers';
 
 export default function SettingsScreen({ navigation }) {
   const { colors, typography, radii } = useTheme();
-  const { settings, updateSetting, updateSettings } = useSettings();
+  const { settings, updateSetting } = useSettings();
   const { showDialog } = useDialog();
   const vault = usePasscode();
 
   const [storageStats, setStorageStats] = useState(null);
   const [codecCaps, setCodecCaps] = useState(null);
-  const [cloudStatus, setCloudStatus] = useState(null);
-  const [cloudQueue, setCloudQueue] = useState([]);
-  const [cloudBusy, setCloudBusy] = useState(false);
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
 
   const loadDiagnostics = useCallback(async () => {
-    const [stats, caps, cStatus, cQueue] = await Promise.all([
+    const [stats, caps] = await Promise.all([
       MediaService.getStorageStats(),
       MediaService.getVideoCodecCapabilities(),
-      CloudBackupService.loadStatus(),
-      CloudBackupService.loadQueue(),
     ]);
     setStorageStats(stats);
     setCodecCaps(caps);
-    setCloudStatus(cStatus);
-    setCloudQueue(cQueue);
   }, []);
 
   useEffect(() => {
@@ -66,29 +57,10 @@ export default function SettingsScreen({ navigation }) {
     return unsub;
   }, [navigation, loadDiagnostics, vault]);
 
-  const handleToggleEncryption = async (enable) => {
-    if (enable) {
-      if (!vault.status.isSetup) {
-        navigation.navigate('PasscodeSetup', { mode: 'setup' });
-      } else {
-        await updateSetting('encryptionEnabled', true);
-      }
-    } else {
-      showDialog(
-        'Disable Encryption?',
-        'Existing encrypted vault files remain encrypted. You can reset the vault from the recovery policy if you want to wipe them.',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Disable Toggle', onPress: () => updateSetting('encryptionEnabled', false) },
-        ],
-      );
-    }
-  };
-
   const handleToggleBiometric = async (enable) => {
     if (!vault.status.isUnlocked) {
-      showDialog('Unlock Vault', 'Unlock your Secure Vault first to change biometric settings.');
-      navigation.navigate('PasscodeUnlock');
+      showDialog('Unlock Hidden Album', 'Unlock your Hidden Album first to change biometric settings.');
+      navigation.navigate('SecureVault');
       return;
     }
     try {
@@ -107,66 +79,7 @@ export default function SettingsScreen({ navigation }) {
   const handleClearTemp = async () => {
     await EncryptionService.cleanupDecryptedFiles();
     await loadDiagnostics();
-    showDialog('Temp Files Cleared', 'All decrypted temporary vault cache files were wiped.');
-  };
-
-  const handleToggleCloudConsent = (enable) => {
-    if (!enable) {
-      updateSettings({ cloudBackupEnabled: false, cloudConsentAccepted: false });
-      return;
-    }
-    showDialog(
-      'Explicit Cloud Backup Consent',
-      'Optional cloud backup uploads ONLY AES-256-GCM encrypted ciphertext blobs (.ktv) to your configured HTTPS endpoint. Unencrypted media, passcodes, and encryption keys are NEVER uploaded.\n\nDo you consent to enabling optional cloud backup?',
-      [
-        { text: 'Decline', style: 'cancel' },
-        {
-          text: 'Accept & Enable',
-          onPress: () => updateSettings({ cloudBackupEnabled: true, cloudConsentAccepted: true }),
-        },
-      ],
-    );
-  };
-
-  const handleManualBackup = async () => {
-    if (!vault.status.isUnlocked) {
-      showDialog('Unlock Vault', 'Unlock Secure Vault before running encrypted backup.');
-      return;
-    }
-    setCloudBusy(true);
-    try {
-      const result = await CloudBackupService.backupEncryptedVault({
-        endpoint: settings.cloudEndpoint,
-        consentAccepted: settings.cloudConsentAccepted,
-      });
-      setCloudStatus(result);
-      setCloudQueue(await CloudBackupService.loadQueue());
-      showDialog(
-        'Backup Complete',
-        `Uploaded: ${result.uploadedCount}\nFailed/Queued: ${result.failedCount}`,
-      );
-    } catch (err) {
-      showDialog('Cloud Backup', err.message || 'Unable to complete backup.');
-    } finally {
-      setCloudBusy(false);
-    }
-  };
-
-  const handleRetryUploads = async () => {
-    setCloudBusy(true);
-    try {
-      const result = await CloudBackupService.retryFailedUploads({
-        endpoint: settings.cloudEndpoint,
-        consentAccepted: settings.cloudConsentAccepted,
-      });
-      setCloudStatus(result);
-      setCloudQueue(await CloudBackupService.loadQueue());
-      showDialog('Retry Complete', `Uploaded: ${result.uploadedCount} · Remaining: ${result.failedCount}`);
-    } catch (err) {
-      showDialog('Retry Failed', err.message || 'Retry unsuccessful.');
-    } finally {
-      setCloudBusy(false);
-    }
+    showDialog('Temp Files Cleared', 'All temporary cache files were wiped.');
   };
 
   const handleCycleOption = (label, options, currentVal, onSelect) => {
@@ -194,14 +107,18 @@ export default function SettingsScreen({ navigation }) {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
-      <CustomHeader title="Settings" subtitle="Preferences, Security & Storage" />
+      <CustomHeader
+        title="Settings"
+        subtitle="Preferences, Security & Storage"
+        icon="settings"
+      />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {/* Appearance */}
-        <SectionTitle title="Appearance" colors={colors} typography={typography} />
+        <SectionTitle title="Appearance" icon="palette" colors={colors} typography={typography} />
         <Card colors={colors} radii={radii}>
           <SwitchRow
-            icon="sun"
+            icon={settings.themeMode === 'dark' ? 'moon' : 'sun'}
             label="Dark Theme"
             subtitle={settings.themeMode === 'dark' ? 'Obsidian Black (#08080A)' : 'Sharp Gallery Light'}
             value={settings.themeMode === 'dark'}
@@ -237,7 +154,7 @@ export default function SettingsScreen({ navigation }) {
         </Card>
 
         {/* Player Settings */}
-        <SectionTitle title="Player Settings" colors={colors} typography={typography} />
+        <SectionTitle title="Player Settings" icon="sliders" colors={colors} typography={typography} />
         <Card colors={colors} radii={radii}>
           <NavRow
             icon="speed"
@@ -265,7 +182,7 @@ export default function SettingsScreen({ navigation }) {
             divider
           />
           <SwitchRow
-            icon="play"
+            icon="playCircle"
             label="Remember Playback Position"
             subtitle="Resume videos where you left off"
             value={settings.rememberPlaybackPosition}
@@ -284,7 +201,7 @@ export default function SettingsScreen({ navigation }) {
             divider
           />
           <NavRow
-            icon="subtitles"
+            icon="type"
             label="Subtitle Size"
             value={subSizeLabel}
             onPress={() =>
@@ -301,51 +218,25 @@ export default function SettingsScreen({ navigation }) {
           />
         </Card>
 
-        {/* Privacy & File Encryption */}
-        <SectionTitle title="Privacy & File Encryption" colors={colors} typography={typography} />
-        <TouchableOpacity
-          activeOpacity={0.85}
-          onPress={() => navigation.navigate('SecureVault')}
-          style={[
-            styles.vaultBanner,
-            {
-              backgroundColor: colors.card,
-              borderColor: colors.primary,
-              borderRadius: radii.lg,
-            },
-          ]}
-        >
-          <View style={[styles.vaultBannerIcon, { backgroundColor: colors.primarySoft, borderRadius: radii.md }]}>
-            <Icon name={vault.status.isUnlocked ? 'unlock' : 'shield'} size={24} color={colors.primary} />
-          </View>
-          <View style={styles.vaultBannerBody}>
-            <Text style={[typography.subtitle, { color: colors.text }]}>
-              SECURE VAULT
-            </Text>
-            <Text style={[typography.caption, { color: colors.textSecondary, marginTop: 2 }]}>
-              {vault.status.isSetup
-                ? vault.status.isUnlocked
-                  ? `${vault.vaultItems.length} encrypted file(s) · Unlocked`
-                  : 'AES-256-GCM Encrypted · Locked'
-                : 'Set up passcode to hide & encrypt files'}
-            </Text>
-          </View>
-          <View style={[styles.vaultBannerTag, { backgroundColor: colors.primary, borderRadius: radii.sm }]}>
-            <Text style={[typography.micro, styles.vaultBannerTagText]}>OPEN</Text>
-          </View>
-        </TouchableOpacity>
+        {/* Privacy & Hidden Album */}
+        <SectionTitle title="Privacy & Hidden Album" icon="shield" colors={colors} typography={typography} />
         <Card colors={colors} radii={radii}>
-          <SwitchRow
-            icon="shield"
-            label="Enable File Encryption"
-            subtitle="Real AES-256-GCM + Android Keystore"
-            value={vault.status.isSetup && settings.encryptionEnabled}
-            onValueChange={handleToggleEncryption}
+          <NavRow
+            icon="eyeOff"
+            label="Hidden Album"
+            value={
+              vault.status.isSetup
+                ? vault.status.isUnlocked
+                  ? 'Unlocked'
+                  : 'Locked'
+                : 'Not set'
+            }
+            onPress={() => navigation.navigate('SecureVault')}
             colors={colors}
             typography={typography}
           />
           <NavRow
-            icon="lock"
+            icon="key"
             label={vault.status.isSetup ? 'Change 4-Digit Passcode' : 'Set 4-Digit Passcode'}
             value={vault.status.isSetup ? 'Configured' : 'Not set'}
             onPress={() =>
@@ -358,7 +249,7 @@ export default function SettingsScreen({ navigation }) {
             divider
           />
           <NavRow
-            icon="lock"
+            icon="timer"
             label="Automatic Lock"
             value={autoLockLabel}
             onPress={() =>
@@ -386,8 +277,8 @@ export default function SettingsScreen({ navigation }) {
             />
           ) : null}
           <NavRow
-            icon="info"
-            label="Encryption & Recovery Policy"
+            icon="fileText"
+            label="Privacy & Recovery Policy"
             value="Details"
             onPress={() => showDialog('Privacy & Recovery Policy', RECOVERY_POLICY_TEXT)}
             colors={colors}
@@ -396,73 +287,13 @@ export default function SettingsScreen({ navigation }) {
           />
         </Card>
 
-        {/* Optional Encrypted Cloud Backup */}
-        <SectionTitle title="Optional Cloud Backup (Encrypted)" colors={colors} typography={typography} />
-        <Card colors={colors} radii={radii}>
-          <SwitchRow
-            icon="cloud"
-            label="Enable Encrypted Cloud Backup"
-            subtitle="Off by default. Uploads ciphertext only."
-            value={settings.cloudBackupEnabled && settings.cloudConsentAccepted}
-            onValueChange={handleToggleCloudConsent}
-            colors={colors}
-            typography={typography}
-          />
-          {settings.cloudBackupEnabled && settings.cloudConsentAccepted ? (
-            <View style={[styles.cloudBody, { borderTopColor: colors.borderSubtle }]}>
-              <Text style={[typography.caption, { color: colors.textSecondary, marginBottom: 6 }]}>
-                HTTPS Backup Endpoint
-              </Text>
-              <TextInput
-                value={settings.cloudEndpoint}
-                onChangeText={(text) => updateSetting('cloudEndpoint', text)}
-                placeholder="https://your-backup-server.example.com"
-                placeholderTextColor={colors.textMuted}
-                autoCapitalize="none"
-                autoCorrect={false}
-                style={[
-                  typography.body,
-                  styles.input,
-                  { color: colors.text, backgroundColor: colors.cardElevated, borderColor: colors.border, borderRadius: radii.md },
-                ]}
-              />
-              <Text style={[typography.caption, { color: colors.textMuted, marginTop: 8 }]}>
-                Last sync: {cloudStatus?.lastSyncAt ? formatDate(cloudStatus.lastSyncAt) : 'Never'}
-                {cloudQueue.length ? ` · ${cloudQueue.length} queued` : ''}
-              </Text>
-              <View style={styles.cloudBtnRow}>
-                <TouchableOpacity
-                  disabled={cloudBusy}
-                  onPress={handleManualBackup}
-                  style={[styles.smallAction, { backgroundColor: colors.primary, borderRadius: radii.md }]}
-                >
-                  <Text style={[typography.caption, { color: '#FFFFFF', fontWeight: '700' }]}>
-                    {cloudBusy ? 'Syncing...' : 'Back Up Now'}
-                  </Text>
-                </TouchableOpacity>
-                {cloudQueue.length > 0 ? (
-                  <TouchableOpacity
-                    disabled={cloudBusy}
-                    onPress={handleRetryUploads}
-                    style={[styles.smallAction, { backgroundColor: colors.secondarySoft, borderRadius: radii.md }]}
-                  >
-                    <Text style={[typography.caption, { color: colors.secondary, fontWeight: '700' }]}>
-                      Retry Failed ({cloudQueue.length})
-                    </Text>
-                  </TouchableOpacity>
-                ) : null}
-              </View>
-            </View>
-          ) : null}
-        </Card>
-
         {/* Storage */}
-        <SectionTitle title="Storage" colors={colors} typography={typography} />
+        <SectionTitle title="Storage" icon="storage" colors={colors} typography={typography} />
         <Card colors={colors} radii={radii}>
           <InfoRow label="Total Device Storage" value={formatFileSize(storageStats?.totalDeviceBytes)} colors={colors} typography={typography} />
           <InfoRow label="Used Device Storage" value={formatFileSize(storageStats?.usedDeviceBytes)} colors={colors} typography={typography} divider />
           <InfoRow label="App Storage" value={formatFileSize(storageStats?.appStorageBytes)} colors={colors} typography={typography} divider />
-          <InfoRow label="Encrypted Vault Storage" value={formatFileSize(storageStats?.vaultBytes)} colors={colors} typography={typography} divider />
+          <InfoRow label="Hidden Album Storage" value={formatFileSize(storageStats?.vaultBytes)} colors={colors} typography={typography} divider />
           <InfoRow label="Cache & Temp Files" value={formatFileSize(storageStats?.cacheBytes)} colors={colors} typography={typography} divider />
           <NavRow
             icon="trash"
@@ -485,10 +316,10 @@ export default function SettingsScreen({ navigation }) {
         </Card>
 
         {/* App Settings */}
-        <SectionTitle title="App Settings" colors={colors} typography={typography} />
+        <SectionTitle title="App Settings" icon="layers" colors={colors} typography={typography} />
         <Card colors={colors} radii={radii}>
           <NavRow
-            icon="info"
+            icon="globe"
             label="Language"
             value={langLabel}
             onPress={() =>
@@ -503,7 +334,7 @@ export default function SettingsScreen({ navigation }) {
             typography={typography}
           />
           <NavRow
-            icon="settings"
+            icon="toggle"
             label="System Permissions"
             value="Manage"
             onPress={openAppSettings}
@@ -512,7 +343,7 @@ export default function SettingsScreen({ navigation }) {
             divider
           />
           <NavRow
-            icon="video"
+            icon="cpu"
             label="4K Hardware Codec Report"
             value={codecCaps?.any4kHardware ? 'Supported' : 'Check'}
             onPress={() =>
@@ -530,7 +361,7 @@ export default function SettingsScreen({ navigation }) {
             divider
           />
           <NavRow
-            icon="shield"
+            icon="lock"
             label="Privacy Policy"
             value="No Cloud Storage"
             onPress={() => setShowPrivacyModal(true)}
@@ -547,10 +378,7 @@ export default function SettingsScreen({ navigation }) {
                 `About ${APP_INFO.name}`,
                 `${APP_INFO.name} v${APP_INFO.version} (${APP_INFO.buildNumber})\n` +
                   `Developed by ${APP_INFO.developer}\n\n` +
-                  '100% offline-first 4K media player & encrypted local vault. No personal data is stored online or in the cloud.\n\n' +
-                  `Encryption: ${APP_INFO.encryptionSpec}\n` +
-                  `Key Derivation: ${APP_INFO.kdfSpec}\n` +
-                  `Key Storage: ${APP_INFO.keystoreSpec}`,
+                  '100% offline-first 4K media player with a private Hidden Album. No personal data is stored online or in the cloud.',
               )
             }
             colors={colors}
@@ -612,10 +440,10 @@ export default function SettingsScreen({ navigation }) {
   );
 }
 
-function SectionTitle({ title, colors, typography }) {
+function SectionTitle({ title, icon, colors, typography }) {
   return (
     <View style={styles.sectionTitleRow}>
-      <View style={[styles.sectionTick, { backgroundColor: colors.primary }]} />
+      {icon ? <Icon name={icon} size={14} color={colors.primary} strokeWidth={2} /> : null}
       <Text style={[typography.micro, styles.sectionTitle, { color: colors.textSecondary }]}>
         {title.toUpperCase()}
       </Text>
@@ -703,10 +531,6 @@ const styles = StyleSheet.create({
     marginTop: 20,
     marginBottom: 8,
   },
-  sectionTick: {
-    width: 3,
-    height: 12,
-  },
   sectionTitle: {
     letterSpacing: 1.4,
     fontWeight: '800',
@@ -714,31 +538,6 @@ const styles = StyleSheet.create({
   card: {
     borderWidth: 1,
     overflow: 'hidden',
-  },
-  vaultBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 14,
-    borderWidth: 1,
-    borderLeftWidth: 3,
-    marginBottom: 10,
-    gap: 12,
-  },
-  vaultBannerIcon: {
-    width: 46,
-    height: 46,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  vaultBannerBody: {
-    flex: 1,
-  },
-  vaultBannerTag: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  vaultBannerTagText: {
-    color: '#FFFFFF',
   },
   row: {
     flexDirection: 'row',
@@ -773,24 +572,6 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  cloudBody: {
-    padding: 14,
-    borderTopWidth: 1,
-  },
-  input: {
-    height: 42,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-  },
-  cloudBtnRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 12,
-  },
-  smallAction: {
-    paddingHorizontal: 14,
-    paddingVertical: 9,
   },
   creditFooter: {
     alignItems: 'center',

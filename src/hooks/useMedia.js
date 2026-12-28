@@ -42,13 +42,27 @@ export function useMedia() {
 
       if (perm.granted) {
         const result = await MediaService.scanDeviceMedia();
-        setVideos(Array.isArray(result?.videos) ? result.videos : []);
-        setImages(Array.isArray(result?.images) ? result.images : []);
+        const nextVideos = Array.isArray(result?.videos) ? result.videos : [];
+        const nextImages = Array.isArray(result?.images) ? result.images : [];
+        setVideos(nextVideos);
+        setImages(nextImages);
+        if (!perm.partial) {
+          const pruned = await SettingsService.pruneRecentsAgainstMedia(nextVideos, nextImages);
+          if (pruned) {
+            setRecentVideos(pruned.recentVideos);
+            setRecentImages(pruned.recentImages);
+            setFavorites(pruned.favorites);
+          } else {
+            await loadLocalState();
+          }
+        } else {
+          await loadLocalState();
+        }
       } else {
         setVideos([]);
         setImages([]);
+        await loadLocalState();
       }
-      await loadLocalState();
     } catch (err) {
       setError(err.message || 'Unable to scan device media.');
     } finally {
@@ -93,13 +107,42 @@ export function useMedia() {
     return next;
   }, []);
 
-  const removeMediaLocally = useCallback((mediaId) => {
-    setVideos((prev) => prev.filter((item) => item.id !== mediaId));
-    setImages((prev) => prev.filter((item) => item.id !== mediaId));
-    setRecentVideos((prev) => prev.filter((item) => item.id !== mediaId));
-    setRecentImages((prev) => prev.filter((item) => item.id !== mediaId));
-    setFavorites((prev) => prev.filter((id) => id !== mediaId));
-  }, []);
+  const removeMediaLocally = useCallback((mediaOrId) => {
+    if (!mediaOrId) return Promise.resolve(null);
+    const targetId = typeof mediaOrId === 'string' ? mediaOrId : mediaOrId.id || null;
+    const targetUri = typeof mediaOrId === 'object' ? mediaOrId.uri || null : null;
+    const targetName = typeof mediaOrId === 'object' ? mediaOrId.fileName || null : null;
+    const targetSize = typeof mediaOrId === 'object' ? Number(mediaOrId.size) || 0 : 0;
+
+    const matches = (item) => {
+      if (!item) return false;
+      if (targetId && item.id === targetId) return true;
+      if (targetUri && item.uri === targetUri) return true;
+      if (
+        targetName &&
+        targetSize > 0 &&
+        item.fileName === targetName &&
+        (Number(item.size) || 0) === targetSize
+      ) {
+        return true;
+      }
+      return false;
+    };
+
+    const removedIds = new Set();
+    if (targetId) removedIds.add(targetId);
+    images.forEach((item) => {
+      if (matches(item) && item.id) removedIds.add(item.id);
+    });
+
+    setVideos((prev) => prev.filter((item) => !matches(item)));
+    setImages((prev) => prev.filter((item) => !matches(item)));
+    setRecentVideos((prev) => prev.filter((item) => !matches(item)));
+    setRecentImages((prev) => prev.filter((item) => !matches(item)));
+    setFavorites((prev) => prev.filter((id) => !removedIds.has(id)));
+
+    return SettingsService.removeRecentMedia(mediaOrId).catch(() => null);
+  }, [images]);
 
   const recentlyAdded = useMemo(() => {
     return [...videos, ...images]

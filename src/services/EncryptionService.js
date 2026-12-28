@@ -39,7 +39,6 @@ export const EncryptionService = {
       height: mediaItem.height || 0,
       is4K: Boolean(mediaItem.is4K),
       addedAt: Date.now(),
-      backedUp: false,
       algorithm: 'AES-256-GCM',
       originalDeleted: Boolean(result.originalDeleted),
     };
@@ -93,17 +92,6 @@ export const EncryptionService = {
 
   async listVaultItems() {
     return SecureStorageService.loadEncryptedMetadata();
-  },
-
-  async markItemBackedUp(fileId, backedUp = true) {
-    const existing = await SecureStorageService.loadEncryptedMetadata();
-    const next = existing.map((item) =>
-      item.id === fileId
-        ? { ...item, backedUp, backedUpAt: backedUp ? Date.now() : null }
-        : item,
-    );
-    await SecureStorageService.saveEncryptedMetadata(next);
-    return next;
   },
 };
 

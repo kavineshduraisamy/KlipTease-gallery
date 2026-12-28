@@ -224,6 +224,7 @@ export default function HomeScreen({ navigation, media, playbackPositions = {} }
             <View style={styles.section}>
               <SectionHeader
                 title="Recently Played"
+                icon="clock"
                 actionLabel="All Videos"
                 onAction={() => navigation.navigate('Videos')}
                 colors={colors}
@@ -254,6 +255,7 @@ export default function HomeScreen({ navigation, media, playbackPositions = {} }
             <View style={styles.section}>
               <SectionHeader
                 title="Recently Viewed"
+                icon="eye"
                 actionLabel="All Images"
                 onAction={() => navigation.navigate('Images')}
                 colors={colors}
@@ -279,6 +281,7 @@ export default function HomeScreen({ navigation, media, playbackPositions = {} }
           <View style={styles.section}>
             <SectionHeader
               title="Recently Added"
+              icon="filePlus"
               actionLabel={settings.viewMode === 'grid' ? 'List View' : 'Grid View'}
               onAction={toggleViewMode}
               colors={colors}
@@ -368,11 +371,11 @@ export default function HomeScreen({ navigation, media, playbackPositions = {} }
   );
 }
 
-function SectionHeader({ title, actionLabel, onAction, colors, typography }) {
+function SectionHeader({ title, icon, actionLabel, onAction, colors, typography }) {
   return (
     <View style={styles.sectionHeader}>
       <View style={styles.sectionTitleWrap}>
-        <View style={[styles.sectionTick, { backgroundColor: colors.primary }]} />
+        {icon ? <Icon name={icon} size={15} color={colors.primary} strokeWidth={2} /> : null}
         <Text style={[typography.heading, styles.sectionTitleText, { color: colors.text }]}>
           {title.toUpperCase()}
         </Text>
@@ -457,10 +460,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-  },
-  sectionTick: {
-    width: 3,
-    height: 14,
   },
   sectionTitleText: {
     fontSize: 13,

@@ -9,6 +9,7 @@ export default function CustomHeader({
   title,
   subtitle,
   showBrandMark = false,
+  icon = null,
   onBack,
   rightActions = [],
   showSearch = false,
@@ -34,9 +35,11 @@ export default function CustomHeader({
             <View style={styles.brandBox}>
               <Image source={APP_ICON} style={styles.brandImg} resizeMode="contain" />
             </View>
-          ) : (
-            <View style={[styles.accentBar, { backgroundColor: colors.primary }]} />
-          )}
+          ) : icon ? (
+            <View style={styles.headerIconWrap}>
+              <Icon name={icon} size={22} color={colors.primary} strokeWidth={2} />
+            </View>
+          ) : null}
 
           <View style={styles.titleBlock}>
             <Text style={[typography.title, styles.titleText, { color: colors.text }]} numberOfLines={1}>
@@ -131,10 +134,11 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
-  accentBar: {
-    width: 3,
-    height: 30,
-    borderRadius: 2,
+  headerIconWrap: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   titleBlock: {
     flex: 1,

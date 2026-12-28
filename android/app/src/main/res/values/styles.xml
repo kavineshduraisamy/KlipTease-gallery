@@ -1,5 +1,5 @@
 <resources>
-    <!-- Base application theme: sharp red-and-black cinema aesthetic with instant cold-start splash -->
+    <!-- Base application theme: red-and-black cinema aesthetic with logo-only cold-start splash -->
     <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
         <item name="android:windowBackground">@drawable/launch_splash</item>

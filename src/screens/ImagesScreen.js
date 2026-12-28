@@ -22,7 +22,7 @@ import EmptyState from '../components/EmptyState';
 import LoadingIndicator from '../components/LoadingIndicator';
 import Icon from '../components/Icon';
 import MediaService from '../services/MediaService';
-import EncryptionService from '../services/EncryptionService';
+import HiddenAlbumService from '../services/HiddenAlbumService';
 import { formatFileSize, groupMediaByFolder } from '../utils/helpers';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -46,7 +46,6 @@ export default function ImagesScreen({ navigation, media }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearch, setShowSearch] = useState(false);
   const [encrypting, setEncrypting] = useState(false);
-  const [encryptProgress, setEncryptProgress] = useState(0);
 
   const folders = useMemo(() => groupMediaByFolder(media.images, 'Photos'), [media.images]);
   const selectedFolder = useMemo(
@@ -107,50 +106,44 @@ export default function ImagesScreen({ navigation, media }) {
         onPress: () => media.toggleFavorite(item.id),
       },
       {
-        text: 'Move to Secure Vault',
+        text: 'Hide in Hidden Album',
         onPress: async () => {
           if (!vault.status.isSetup || !vault.status.isUnlocked) {
             navigation.navigate('SecureVault');
             return;
           }
-          const sub = EncryptionService.subscribeProgress((ev) => {
-            if (ev.operation === 'encrypt') setEncryptProgress(ev.progress || 0);
-          });
           setEncrypting(true);
-          let entry = null;
+          let result = null;
           try {
-            entry = await EncryptionService.encryptAndAddToVault(item, { removeOriginal: true });
-            await vault.refreshVaultItems();
-            if (entry.originalDeleted) {
-              media.removeMediaLocally(item.id);
-              showDialog('Locked & Hidden', 'Image encrypted with AES-256-GCM and original removed from your phone.');
+            result = await HiddenAlbumService.hideMediaFile(item, { removeOriginal: true });
+            if (result.originalDeleted) {
+              media.removeMediaLocally(item);
+              showDialog('Hidden', 'Image moved to Hidden Album and removed from your phone.');
             }
           } catch (err) {
-            showDialog('Encryption Failed', err.message || 'Unable to encrypt image.');
+            showDialog('Hide Failed', err.message || 'Unable to hide image.');
           } finally {
-            sub();
             setEncrypting(false);
-            setEncryptProgress(0);
           }
 
-          if (entry && !entry.originalDeleted) {
+          if (result && !result.originalDeleted) {
             try {
               const deleted = await vault.runWithExternalDialog(() =>
                 MediaService.deleteMediaItem(item.uri),
               );
               if (deleted) {
-                media.removeMediaLocally(item.id);
-                showDialog('Locked & Hidden', 'Image encrypted in Secure Vault and original removed from your phone.');
+                media.removeMediaLocally(item);
+                showDialog('Hidden', 'Image moved to Hidden Album and removed from your phone.');
               } else {
                 showDialog(
                   'Original Still on Phone',
-                  'Image is encrypted inside Secure Vault. Delete the original file manually if you want it completely hidden.',
+                  'Image is saved in Hidden Album. Delete the original manually if you want it hidden from Gallery.',
                 );
               }
             } catch {
               showDialog(
-                'Encrypted Copy Saved',
-                'Image is encrypted inside Secure Vault. Android prevented removing the original automatically—delete it from your Gallery or File Manager.',
+                'Hidden Copy Saved',
+                'Image is saved in Hidden Album. Please delete the original manually from your Gallery or File Manager.',
               );
             }
           }
@@ -206,6 +199,7 @@ export default function ImagesScreen({ navigation, media }) {
       <CustomHeader
         title={headerTitle}
         subtitle={headerSubtitle}
+        icon="image"
         onBack={selectedFolder ? () => setSelectedFolderKey(null) : undefined}
         showSearch={showSearch}
         searchValue={searchQuery}
@@ -259,7 +253,7 @@ export default function ImagesScreen({ navigation, media }) {
       ) : null}
 
       {encrypting ? (
-        <LoadingIndicator message="Encrypting image with AES-256-GCM..." progress={encryptProgress} />
+        <LoadingIndicator message="Moving image to Hidden Album..." />
       ) : media.loading ? (
         <LoadingIndicator message="Scanning image folders..." />
       ) : isFolderList ? (

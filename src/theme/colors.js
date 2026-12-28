@@ -1,10 +1,10 @@
 export const ACCENT_PRESETS = [
   { id: 'crimson', name: 'Crimson Red', primary: '#E50914', secondary: '#FF4D58' },
-  { id: 'scarlet', name: 'Blood Scarlet', primary: '#DC2626', secondary: '#F97316' },
-  { id: 'amber', name: 'Cinema Gold', primary: '#F59E0B', secondary: '#FDE047' },
+  { id: 'orange', name: 'Solar Orange', primary: '#F97316', secondary: '#FB923C' },
+  { id: 'amber', name: 'Cinema Gold', primary: '#EAB308', secondary: '#FDE047' },
   { id: 'cyan', name: 'Laser Cyan', primary: '#00D4FF', secondary: '#38BDF8' },
   { id: 'emerald', name: 'Signal Green', primary: '#10B981', secondary: '#34D399' },
-  { id: 'violet', name: 'Electric Violet', primary: '#7C5CFF', secondary: '#00D4FF' },
+  { id: 'violet', name: 'Electric Violet', primary: '#7C5CFF', secondary: '#A78BFA' },
 ];
 
 export const DARK_COLORS = {

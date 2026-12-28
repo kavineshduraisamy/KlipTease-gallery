@@ -6,10 +6,9 @@ Offline-first 4K Image & Video Player with a hardware-backed AES-256-GCM Secure 
 
 ## Privacy Policy
 
-- **No Cloud or Online Data Storage**: KlipTease works 100% offline. Photos, videos, thumbnails, playback history, favorites, passcodes, and encryption keys stay exclusively on your device.
-- **Zero Tracking**: No accounts, no ads, no analytics, and no telemetry.
-- **Local Encryption**: Secure Vault files use chunked AES-256-GCM with PBKDF2-HMAC-SHA256 (210,000 iterations) and Android Keystore / iOS Keychain layered key protection.
-- **Optional Backup**: Disabled by default; nothing leaves your device unless you explicitly opt in and configure your own HTTPS endpoint (ciphertext blobs only).
+- **No Cloud or Online Data Storage**: KlipTease works 100% offline. Photos, videos, thumbnails, playback history, favorites, passcodes, and hidden album media stay exclusively on your device.
+- **Zero Tracking**: No accounts, no ads, no analytics, no cloud backup, and no telemetry.
+- **Local Hidden Album**: Hidden Photos & Videos are stored in app-private `.nomedia` directories behind a 4-digit passcode and optional biometric lock.
 
 ## Features
 

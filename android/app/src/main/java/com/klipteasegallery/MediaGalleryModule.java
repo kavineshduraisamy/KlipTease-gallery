@@ -6,6 +6,7 @@ import android.app.PictureInPictureParams;
 import android.app.RecoverableSecurityException;
 import android.content.ContentResolver;
 import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
@@ -45,12 +46,21 @@ import com.facebook.react.bridge.ReactMethod;
 import com.facebook.react.bridge.WritableArray;
 import com.facebook.react.bridge.WritableMap;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
  * Native Android module for MediaStore indexing, thumbnails, document picking,
@@ -361,7 +371,8 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
 
                 long appFiles = dirSize(reactContext.getFilesDir());
                 long cacheBytes = dirSize(reactContext.getCacheDir());
-                long vaultBytes = dirSize(new File(reactContext.getFilesDir(), "vault_encrypted"));
+                long vaultBytes = dirSize(new File(reactContext.getFilesDir(), "vault_encrypted"))
+                    + dirSize(new File(reactContext.getFilesDir(), "hidden_media"));
                 long tempDecryptedBytes = dirSize(new File(reactContext.getCacheDir(), "vault_decrypted"));
 
                 WritableMap res = Arguments.createMap();
@@ -762,5 +773,469 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
         } catch (Exception e) {
             promise.resolve(false);
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Hidden Album (OriginOS-style Private Space: separate Photos & Videos)
+    // Stores media inside app-private filesDir/hidden_media/ with .nomedia so
+    // gallery apps & file managers never index hidden files. Zero encryption
+    // overhead — instant for large 4K videos and high-res photos.
+    // -------------------------------------------------------------------------
+
+    private final Object hiddenIndexLock = new Object();
+
+    private File getHiddenRootDir() {
+        File root = new File(reactContext.getFilesDir(), "hidden_media");
+        if (!root.exists()) root.mkdirs();
+        ensureNoMedia(root);
+        return root;
+    }
+
+    private File getHiddenSubDir(String sub) {
+        File dir = new File(getHiddenRootDir(), sub);
+        if (!dir.exists()) dir.mkdirs();
+        ensureNoMedia(dir);
+        return dir;
+    }
+
+    private void ensureNoMedia(File dir) {
+        File nomedia = new File(dir, ".nomedia");
+        if (!nomedia.exists()) {
+            try {
+                nomedia.createNewFile();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    private File getHiddenIndexFile() {
+        return new File(getHiddenRootDir(), "hidden_index.json");
+    }
+
+    private JSONArray readHiddenIndex() {
+        File indexFile = getHiddenIndexFile();
+        if (!indexFile.exists()) return new JSONArray();
+        try (FileInputStream fis = new FileInputStream(indexFile);
+             ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = fis.read(buf)) > 0) {
+                baos.write(buf, 0, n);
+            }
+            return new JSONArray(new String(baos.toByteArray(), StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    private void writeHiddenIndex(JSONArray arr) throws IOException {
+        File indexFile = getHiddenIndexFile();
+        File tmpFile = new File(getHiddenRootDir(), "hidden_index.json.tmp");
+        try (FileOutputStream fos = new FileOutputStream(tmpFile)) {
+            fos.write(arr.toString().getBytes(StandardCharsets.UTF_8));
+            fos.flush();
+        }
+        if (indexFile.exists()) indexFile.delete();
+        tmpFile.renameTo(indexFile);
+    }
+
+    private String sanitizeExtension(String fileName, String mimeType) {
+        if (fileName != null && fileName.contains(".")) {
+            String ext = fileName.substring(fileName.lastIndexOf('.') + 1).toLowerCase().trim();
+            if (ext.matches("^[a-z0-9]{1,8}$")) {
+                return ext;
+            }
+        }
+        if (mimeType != null && mimeType.contains("/")) {
+            String sub = mimeType.substring(mimeType.indexOf('/') + 1).toLowerCase().split(";")[0].trim();
+            if ("jpeg".equals(sub)) return "jpg";
+            if ("quicktime".equals(sub)) return "mov";
+            if ("x-matroska".equals(sub)) return "mkv";
+            if (sub.matches("^[a-z0-9]{1,8}$")) return sub;
+        }
+        return "bin";
+    }
+
+    private File generateHiddenThumb(File hiddenFile, String id, boolean isVideo) {
+        File thumbFile = new File(getHiddenSubDir("thumbs"), id + ".jpg");
+        Bitmap bmp = null;
+        try {
+            if (isVideo) {
+                MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+                try {
+                    retriever.setDataSource(hiddenFile.getAbsolutePath());
+                    bmp = retriever.getFrameAtTime(500_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                } catch (Exception ignored) {
+                } finally {
+                    try {
+                        retriever.release();
+                    } catch (Exception ignored) {
+                    }
+                }
+            } else {
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(hiddenFile.getAbsolutePath(), bounds);
+                int sample = 1;
+                while (Math.max(bounds.outWidth / sample, bounds.outHeight / sample) > 640) {
+                    sample *= 2;
+                }
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inSampleSize = sample;
+                bmp = BitmapFactory.decodeFile(hiddenFile.getAbsolutePath(), opts);
+            }
+            if (bmp == null) return null;
+            try (FileOutputStream fos = new FileOutputStream(thumbFile)) {
+                bmp.compress(Bitmap.CompressFormat.JPEG, 80, fos);
+                fos.flush();
+            }
+            return thumbFile;
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (bmp != null && !bmp.isRecycled()) bmp.recycle();
+        }
+    }
+
+    private WritableMap jsonToWritableMap(JSONObject obj) {
+        WritableMap map = Arguments.createMap();
+        map.putString("id", obj.optString("id"));
+        map.putString("fileName", obj.optString("fileName"));
+        map.putString("mediaType", obj.optString("mediaType"));
+        map.putString("mimeType", obj.optString("mimeType"));
+        map.putString("uri", obj.optString("uri"));
+        map.putString("path", obj.optString("path"));
+        map.putString("thumbnail", obj.optString("thumbnail", null));
+        map.putDouble("size", obj.optDouble("size", 0));
+        map.putDouble("duration", obj.optDouble("duration", 0));
+        map.putInt("width", obj.optInt("width", 0));
+        map.putInt("height", obj.optInt("height", 0));
+        map.putBoolean("is4K", obj.optBoolean("is4K", false));
+        map.putDouble("addedAt", obj.optDouble("addedAt", 0));
+        return map;
+    }
+
+    @ReactMethod
+    public void hideMediaFile(
+        String sourceUriString,
+        String fileName,
+        String mediaType,
+        String mimeType,
+        double duration,
+        int width,
+        int height,
+        boolean removeOriginal,
+        Promise promise
+    ) {
+        ioExecutor.execute(() -> {
+            File destFile = null;
+            File thumbFile = null;
+            try {
+                Uri sourceUri = Uri.parse(sourceUriString);
+                ContentResolver resolver = reactContext.getContentResolver();
+                boolean isVideo = "video".equals(mediaType)
+                    || (mimeType != null && mimeType.startsWith("video/"));
+                String safeType = isVideo ? "video" : "image";
+                String safeMime = (mimeType != null && !mimeType.isEmpty())
+                    ? mimeType
+                    : (isVideo ? "video/mp4" : "image/jpeg");
+                String safeName = (fileName != null && !fileName.trim().isEmpty())
+                    ? fileName.trim()
+                    : ((isVideo ? "video_" : "image_") + System.currentTimeMillis());
+                String ext = sanitizeExtension(safeName, safeMime);
+                String id = UUID.randomUUID().toString().replace("-", "");
+
+                File targetDir = getHiddenSubDir(isVideo ? "videos" : "images");
+                destFile = new File(targetDir, id + "." + ext);
+
+                long copiedBytes = 0L;
+                try (InputStream in = resolver.openInputStream(sourceUri);
+                     OutputStream out = new FileOutputStream(destFile)) {
+                    if (in == null) {
+                        throw new IOException("Unable to open selected file.");
+                    }
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                        copiedBytes += n;
+                    }
+                    out.flush();
+                }
+
+                if (copiedBytes == 0L) {
+                    destFile.delete();
+                    promise.reject("EMPTY_FILE", "Selected file is empty.");
+                    return;
+                }
+
+                // Read real dimensions/duration if missing (e.g., picked from document picker)
+                int finalW = width;
+                int finalH = height;
+                double finalDur = duration;
+                if (isVideo && (finalDur <= 0 || finalW <= 0 || finalH <= 0)) {
+                    MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                    try {
+                        mmr.setDataSource(destFile.getAbsolutePath());
+                        if (finalDur <= 0) {
+                            String d = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                            if (d != null) finalDur = Double.parseDouble(d);
+                        }
+                        if (finalW <= 0) {
+                            String w = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
+                            if (w != null) finalW = Integer.parseInt(w);
+                        }
+                        if (finalH <= 0) {
+                            String h = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+                            if (h != null) finalH = Integer.parseInt(h);
+                        }
+                    } catch (Exception ignored) {
+                    } finally {
+                        try {
+                            mmr.release();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                } else if (!isVideo && (finalW <= 0 || finalH <= 0)) {
+                    BitmapFactory.Options bounds = new BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    BitmapFactory.decodeFile(destFile.getAbsolutePath(), bounds);
+                    if (bounds.outWidth > 0) finalW = bounds.outWidth;
+                    if (bounds.outHeight > 0) finalH = bounds.outHeight;
+                }
+
+                thumbFile = generateHiddenThumb(destFile, id, isVideo);
+                boolean is4K = Math.max(finalW, finalH) >= 3840 || Math.min(finalW, finalH) >= 2160;
+
+                JSONObject entry = new JSONObject();
+                entry.put("id", id);
+                entry.put("fileName", safeName);
+                entry.put("mediaType", safeType);
+                entry.put("mimeType", safeMime);
+                entry.put("path", destFile.getAbsolutePath());
+                entry.put("uri", "file://" + destFile.getAbsolutePath());
+                if (thumbFile != null && thumbFile.exists()) {
+                    entry.put("thumbnail", "file://" + thumbFile.getAbsolutePath());
+                }
+                entry.put("size", copiedBytes);
+                entry.put("duration", finalDur);
+                entry.put("width", finalW);
+                entry.put("height", finalH);
+                entry.put("is4K", is4K);
+                entry.put("addedAt", System.currentTimeMillis());
+
+                synchronized (hiddenIndexLock) {
+                    JSONArray arr = readHiddenIndex();
+                    JSONArray next = new JSONArray();
+                    next.put(entry);
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject existing = arr.optJSONObject(i);
+                        if (existing != null && !id.equals(existing.optString("id"))) {
+                            next.put(existing);
+                        }
+                    }
+                    writeHiddenIndex(next);
+                }
+
+                boolean originalDeleted = false;
+                if (removeOriginal) {
+                    try {
+                        if ("file".equals(sourceUri.getScheme()) && sourceUri.getPath() != null) {
+                            File orig = new File(sourceUri.getPath());
+                            originalDeleted = orig.delete();
+                            if (originalDeleted) notifyMediaRemoved(orig.getAbsolutePath());
+                        } else if (DocumentsContract.isDocumentUri(reactContext, sourceUri)) {
+                            originalDeleted = DocumentsContract.deleteDocument(resolver, sourceUri);
+                        } else if ("content".equals(sourceUri.getScheme())) {
+                            originalDeleted = resolver.delete(sourceUri, null, null) > 0;
+                        }
+                    } catch (Exception ignored) {
+                        // Android 11+ scoped storage triggers MediaStore.createDeleteRequest in JS
+                        originalDeleted = false;
+                    }
+                }
+
+                WritableMap res = Arguments.createMap();
+                res.putMap("item", jsonToWritableMap(entry));
+                res.putBoolean("originalDeleted", originalDeleted);
+                promise.resolve(res);
+            } catch (Exception e) {
+                if (destFile != null && destFile.exists()) destFile.delete();
+                if (thumbFile != null && thumbFile.exists()) thumbFile.delete();
+                promise.reject("HIDE_ERROR", "Unable to move file to Hidden Album (" + e.getClass().getSimpleName() + ").");
+            }
+        });
+    }
+
+    @ReactMethod
+    public void listHiddenMedia(Promise promise) {
+        ioExecutor.execute(() -> {
+            try {
+                WritableArray all = Arguments.createArray();
+                WritableArray images = Arguments.createArray();
+                WritableArray videos = Arguments.createArray();
+                synchronized (hiddenIndexLock) {
+                    JSONArray arr = readHiddenIndex();
+                    JSONArray cleaned = new JSONArray();
+                    boolean dirty = false;
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject obj = arr.optJSONObject(i);
+                        if (obj == null) continue;
+                        File f = new File(obj.optString("path", ""));
+                        if (!f.exists()) {
+                            dirty = true;
+                            continue;
+                        }
+                        cleaned.put(obj);
+                        all.pushMap(jsonToWritableMap(obj));
+                        if ("video".equals(obj.optString("mediaType"))) {
+                            videos.pushMap(jsonToWritableMap(obj));
+                        } else {
+                            images.pushMap(jsonToWritableMap(obj));
+                        }
+                    }
+                    if (dirty) {
+                        writeHiddenIndex(cleaned);
+                    }
+                }
+                WritableMap res = Arguments.createMap();
+                res.putArray("items", all);
+                res.putArray("images", images);
+                res.putArray("videos", videos);
+                promise.resolve(res);
+            } catch (Exception e) {
+                promise.reject("LIST_HIDDEN_ERROR", "Unable to read Hidden Album.");
+            }
+        });
+    }
+
+    @ReactMethod
+    public void unhideMediaFile(String id, Promise promise) {
+        ioExecutor.execute(() -> {
+            try {
+                JSONObject target = null;
+                JSONArray remaining = new JSONArray();
+                synchronized (hiddenIndexLock) {
+                    JSONArray arr = readHiddenIndex();
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject obj = arr.optJSONObject(i);
+                        if (obj == null) continue;
+                        if (id.equals(obj.optString("id"))) {
+                            target = obj;
+                        } else {
+                            remaining.put(obj);
+                        }
+                    }
+                }
+                if (target == null) {
+                    promise.reject("NOT_FOUND", "Hidden file not found.");
+                    return;
+                }
+                File hiddenFile = new File(target.optString("path", ""));
+                if (!hiddenFile.exists()) {
+                    promise.reject("NOT_FOUND", "Hidden file is missing on disk.");
+                    return;
+                }
+
+                boolean isVideo = "video".equals(target.optString("mediaType"));
+                String fileName = target.optString("fileName", (isVideo ? "video_" : "image_") + System.currentTimeMillis());
+                String mimeType = target.optString("mimeType", isVideo ? "video/mp4" : "image/jpeg");
+                ContentResolver resolver = reactContext.getContentResolver();
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    Uri collection = isVideo
+                        ? MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                        : MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+                    values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
+                    values.put(
+                        MediaStore.MediaColumns.RELATIVE_PATH,
+                        (isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES) + "/KlipTease"
+                    );
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+
+                    Uri inserted = resolver.insert(collection, values);
+                    if (inserted == null) {
+                        throw new IOException("Unable to create gallery entry.");
+                    }
+                    try (InputStream in = new FileInputStream(hiddenFile);
+                         OutputStream out = resolver.openOutputStream(inserted)) {
+                        if (out == null) throw new IOException("Unable to write restored file.");
+                        byte[] buf = new byte[64 * 1024];
+                        int n;
+                        while ((n = in.read(buf)) > 0) {
+                            out.write(buf, 0, n);
+                        }
+                        out.flush();
+                    }
+                    values.clear();
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                    resolver.update(inserted, values, null, null);
+                } else {
+                    File pubDir = new File(
+                        Environment.getExternalStoragePublicDirectory(
+                            isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES
+                        ),
+                        "KlipTease"
+                    );
+                    if (!pubDir.exists()) pubDir.mkdirs();
+                    File dest = new File(pubDir, fileName);
+                    if (dest.exists()) {
+                        dest = new File(pubDir, System.currentTimeMillis() + "_" + fileName);
+                    }
+                    try (InputStream in = new FileInputStream(hiddenFile);
+                         OutputStream out = new FileOutputStream(dest)) {
+                        byte[] buf = new byte[64 * 1024];
+                        int n;
+                        while ((n = in.read(buf)) > 0) {
+                            out.write(buf, 0, n);
+                        }
+                        out.flush();
+                    }
+                    notifyMediaRemoved(dest.getAbsolutePath());
+                }
+
+                // Remove hidden copy & thumbnail after successful restore
+                hiddenFile.delete();
+                File thumb = new File(getHiddenSubDir("thumbs"), id + ".jpg");
+                if (thumb.exists()) thumb.delete();
+
+                synchronized (hiddenIndexLock) {
+                    writeHiddenIndex(remaining);
+                }
+                promise.resolve(true);
+            } catch (Exception e) {
+                promise.reject("UNHIDE_ERROR", "Unable to restore file (" + e.getClass().getSimpleName() + ").");
+            }
+        });
+    }
+
+    @ReactMethod
+    public void deleteHiddenMedia(String id, Promise promise) {
+        ioExecutor.execute(() -> {
+            try {
+                synchronized (hiddenIndexLock) {
+                    JSONArray arr = readHiddenIndex();
+                    JSONArray remaining = new JSONArray();
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject obj = arr.optJSONObject(i);
+                        if (obj == null) continue;
+                        if (id.equals(obj.optString("id"))) {
+                            File f = new File(obj.optString("path", ""));
+                            if (f.exists()) f.delete();
+                            File thumb = new File(getHiddenSubDir("thumbs"), id + ".jpg");
+                            if (thumb.exists()) thumb.delete();
+                        } else {
+                            remaining.put(obj);
+                        }
+                    }
+                    writeHiddenIndex(remaining);
+                }
+                promise.resolve(true);
+            } catch (Exception e) {
+                promise.reject("DELETE_HIDDEN_ERROR", "Unable to delete hidden file.");
+            }
+        });
     }
 }

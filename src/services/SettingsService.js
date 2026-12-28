@@ -113,6 +113,150 @@ export const SettingsService = {
     }
   },
 
+  async removeRecentMedia(target) {
+    if (!target) return null;
+    const targetId = typeof target === 'string' ? target : target.id || null;
+    const targetUri = typeof target === 'object' ? target.uri || null : null;
+    const targetName = typeof target === 'object' ? target.fileName || null : null;
+    const targetSize = typeof target === 'object' ? Number(target.size) || 0 : 0;
+
+    const matches = (entry) => {
+      if (!entry) return false;
+      if (targetId && entry.id === targetId) return true;
+      if (targetUri && entry.uri === targetUri) return true;
+      if (
+        targetName &&
+        targetSize > 0 &&
+        entry.fileName === targetName &&
+        (Number(entry.size) || 0) === targetSize
+      ) {
+        return true;
+      }
+      return false;
+    };
+
+    try {
+      const [rv, ri, favs, positions] = await Promise.all([
+        SettingsService.loadRecentVideos(),
+        SettingsService.loadRecentImages(),
+        SettingsService.loadFavorites(),
+        SettingsService.loadPlaybackPositions(),
+      ]);
+
+      const removedVideoIds = new Set();
+      const nextRv = rv.filter((entry) => {
+        const hit = matches(entry);
+        if (hit && entry.id) removedVideoIds.add(entry.id);
+        return !hit;
+      });
+      if (targetId) removedVideoIds.add(targetId);
+
+      const removedImageIds = new Set();
+      const nextRi = ri.filter((entry) => {
+        const hit = matches(entry);
+        if (hit && entry.id) removedImageIds.add(entry.id);
+        return !hit;
+      });
+      if (targetId) removedImageIds.add(targetId);
+
+      const nextFavs = favs.filter((id) => !removedImageIds.has(id));
+
+      const nextPositions = { ...positions };
+      let positionsChanged = false;
+      removedVideoIds.forEach((id) => {
+        if (Object.prototype.hasOwnProperty.call(nextPositions, id)) {
+          delete nextPositions[id];
+          positionsChanged = true;
+        }
+      });
+
+      const writes = [];
+      if (nextRv.length !== rv.length) {
+        writes.push(AsyncStorage.setItem(STORAGE_KEYS.RECENT_VIDEOS, JSON.stringify(nextRv)));
+      }
+      if (nextRi.length !== ri.length) {
+        writes.push(AsyncStorage.setItem(STORAGE_KEYS.RECENT_IMAGES, JSON.stringify(nextRi)));
+      }
+      if (nextFavs.length !== favs.length) {
+        writes.push(AsyncStorage.setItem(STORAGE_KEYS.FAVORITE_IMAGES, JSON.stringify(nextFavs)));
+      }
+      if (positionsChanged) {
+        writes.push(AsyncStorage.setItem(STORAGE_KEYS.PLAYBACK_POSITIONS, JSON.stringify(nextPositions)));
+      }
+      await Promise.all(writes);
+      return { recentVideos: nextRv, recentImages: nextRi, favorites: nextFavs };
+    } catch {
+      return null;
+    }
+  },
+
+  async pruneRecentsAgainstMedia(scannedVideos = [], scannedImages = []) {
+    try {
+      const [rv, ri, favs, positions] = await Promise.all([
+        SettingsService.loadRecentVideos(),
+        SettingsService.loadRecentImages(),
+        SettingsService.loadFavorites(),
+        SettingsService.loadPlaybackPositions(),
+      ]);
+
+      const buildMatchers = (items) => {
+        const ids = new Set();
+        const uris = new Set();
+        const nameSizes = new Set();
+        items.forEach((item) => {
+          if (item?.id) ids.add(item.id);
+          if (item?.uri) uris.add(item.uri);
+          const sz = Number(item?.size) || 0;
+          if (item?.fileName && sz > 0) nameSizes.add(`${item.fileName}::${sz}`);
+        });
+        return { ids, uris, nameSizes };
+      };
+
+      const vMatch = buildMatchers(scannedVideos);
+      const iMatch = buildMatchers(scannedImages);
+
+      const existsIn = (entry, m) => {
+        if (!entry) return false;
+        if (entry.id && m.ids.has(entry.id)) return true;
+        if (entry.uri && m.uris.has(entry.uri)) return true;
+        const sz = Number(entry.size) || 0;
+        if (entry.fileName && sz > 0 && m.nameSizes.has(`${entry.fileName}::${sz}`)) return true;
+        return false;
+      };
+
+      const nextRv = rv.filter((entry) => existsIn(entry, vMatch));
+      const nextRi = ri.filter((entry) => existsIn(entry, iMatch));
+      const nextFavs = favs.filter((id) => iMatch.ids.has(id));
+
+      const nextPositions = { ...positions };
+      let positionsChanged = false;
+      Object.keys(nextPositions).forEach((id) => {
+        if (!vMatch.ids.has(id)) {
+          delete nextPositions[id];
+          positionsChanged = true;
+        }
+      });
+
+      const writes = [];
+      if (nextRv.length !== rv.length) {
+        writes.push(AsyncStorage.setItem(STORAGE_KEYS.RECENT_VIDEOS, JSON.stringify(nextRv)));
+      }
+      if (nextRi.length !== ri.length) {
+        writes.push(AsyncStorage.setItem(STORAGE_KEYS.RECENT_IMAGES, JSON.stringify(nextRi)));
+      }
+      if (nextFavs.length !== favs.length) {
+        writes.push(AsyncStorage.setItem(STORAGE_KEYS.FAVORITE_IMAGES, JSON.stringify(nextFavs)));
+      }
+      if (positionsChanged) {
+        writes.push(AsyncStorage.setItem(STORAGE_KEYS.PLAYBACK_POSITIONS, JSON.stringify(nextPositions)));
+      }
+      await Promise.all(writes);
+      return { recentVideos: nextRv, recentImages: nextRi, favorites: nextFavs };
+    } catch {
+      return null;
+    }
+  },
+
   async loadFavorites() {
     try {
       const raw = await AsyncStorage.getItem(STORAGE_KEYS.FAVORITE_IMAGES);

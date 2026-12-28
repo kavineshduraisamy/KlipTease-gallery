@@ -62,7 +62,7 @@ describe('KlipTease Gallery utility helpers', () => {
     expect(dark.primary).toBe('#E50914');
     expect(dark.secondary).toBe('#FF4D58');
     expect(DEFAULT_SETTINGS.accentColor).toBe('crimson');
-    expect(DEFAULT_SETTINGS.cloudBackupEnabled).toBe(false);
+    expect(DEFAULT_SETTINGS.themeMode).toBe('dark');
     expect(PLAYBACK_SPEEDS).toContain(0.25);
     expect(PLAYBACK_SPEEDS).toContain(2.0);
   });

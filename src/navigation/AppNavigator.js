@@ -35,13 +35,13 @@ function MainTabs({ media, playbackPositions }) {
           <HomeScreen {...props} media={media} playbackPositions={playbackPositions} />
         )}
       </Tab.Screen>
+      <Tab.Screen name="Images">
+        {(props) => <ImagesScreen {...props} media={media} />}
+      </Tab.Screen>
       <Tab.Screen name="Videos">
         {(props) => (
           <VideosScreen {...props} media={media} playbackPositions={playbackPositions} />
         )}
-      </Tab.Screen>
-      <Tab.Screen name="Images">
-        {(props) => <ImagesScreen {...props} media={media} />}
       </Tab.Screen>
       <Tab.Screen name="Settings" component={SettingsScreen} />
     </Tab.Navigator>
@@ -82,7 +82,11 @@ export default function AppNavigator() {
           options={{ animation: 'slide_from_right' }}
         >
           {(props) => (
-            <SecureVaultScreen {...props} onMediaChanged={media.refresh} />
+            <SecureVaultScreen
+              {...props}
+              onMediaChanged={media.refresh}
+              onMediaHidden={media.removeMediaLocally}
+            />
           )}
         </Stack.Screen>
         <Stack.Screen

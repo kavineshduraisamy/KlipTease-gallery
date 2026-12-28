@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
-  FlatList,
+  Dimensions,
+  Image,
   Modal,
   ScrollView,
   StyleSheet,
@@ -17,31 +18,44 @@ import EmptyState from '../components/EmptyState';
 import LoadingIndicator from '../components/LoadingIndicator';
 import PasscodePad from '../components/PasscodePad';
 import Icon from '../components/Icon';
-import EncryptionService from '../services/EncryptionService';
+import HiddenAlbumService from '../services/HiddenAlbumService';
 import MediaService from '../services/MediaService';
 import { RECOVERY_POLICY_TEXT } from '../utils/constants';
-import { formatDate, formatFileSize, formatLockoutTime } from '../utils/helpers';
+import { formatDuration, formatFileSize, formatLockoutTime } from '../utils/helpers';
 
-export default function SecureVaultScreen({ navigation, onMediaChanged }) {
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const H_PAD = 14;
+const PHOTO_GAP = 6;
+const VIDEO_GAP = 10;
+const PHOTO_SIZE = (SCREEN_WIDTH - H_PAD * 2 - PHOTO_GAP * 2) / 3;
+const VIDEO_WIDTH = (SCREEN_WIDTH - H_PAD * 2 - VIDEO_GAP) / 2;
+
+const CATEGORY_TABS = [
+  { id: 'all', label: 'All' },
+  { id: 'photos', label: 'Photos' },
+  { id: 'videos', label: 'Videos' },
+];
+
+export default function SecureVaultScreen({ navigation, onMediaChanged, onMediaHidden }) {
   const { colors, typography, radii } = useTheme();
   const { showDialog } = useDialog();
   const {
     status,
-    vaultItems,
     setupPasscode,
     unlockWithPasscode,
     unlockWithBiometric,
     lockVault,
     resetVault,
     refreshStatus,
-    refreshVaultItems,
     runWithExternalDialog,
   } = usePasscode();
 
+  const [category, setCategory] = useState('all'); // 'all' | 'photos' | 'videos'
+  const [hiddenPhotos, setHiddenPhotos] = useState([]);
+  const [hiddenVideos, setHiddenVideos] = useState([]);
   const [busyMessage, setBusyMessage] = useState(null);
-  const [progress, setProgress] = useState(0);
 
-  // Embedded Create / Unlock passcode state right inside Secure Vault
+  // Embedded Create / Unlock passcode state
   const [setupStep, setSetupStep] = useState('new'); // 'new' | 'confirm'
   const [setupPin, setSetupPin] = useState('');
   const [pendingNewPin, setPendingNewPin] = useState('');
@@ -51,6 +65,17 @@ export default function SecureVaultScreen({ navigation, onMediaChanged }) {
   const [authBusy, setAuthBusy] = useState(false);
   const [lockoutMs, setLockoutMs] = useState(status.lockoutRemainingMs || 0);
   const [showRecoveryModal, setShowRecoveryModal] = useState(false);
+
+  const loadHidden = useCallback(async () => {
+    try {
+      const res = await HiddenAlbumService.listHiddenMedia();
+      setHiddenPhotos(Array.isArray(res?.images) ? res.images : []);
+      setHiddenVideos(Array.isArray(res?.videos) ? res.videos : []);
+    } catch {
+      setHiddenPhotos([]);
+      setHiddenVideos([]);
+    }
+  }, []);
 
   useEffect(() => {
     setLockoutMs(status.lockoutRemainingMs || 0);
@@ -65,11 +90,15 @@ export default function SecureVaultScreen({ navigation, onMediaChanged }) {
   }, [lockoutMs]);
 
   useEffect(() => {
+    if (status.isUnlocked) {
+      loadHidden();
+      MediaService.setSecureScreen(true).catch(() => {});
+    }
     const unsubFocus = navigation.addListener('focus', () => {
       refreshStatus();
       if (status.isUnlocked) {
         MediaService.setSecureScreen(true).catch(() => {});
-        refreshVaultItems();
+        loadHidden();
       }
     });
     const unsubBlur = navigation.addListener('blur', () => {
@@ -80,7 +109,7 @@ export default function SecureVaultScreen({ navigation, onMediaChanged }) {
       unsubBlur();
       MediaService.setSecureScreen(false).catch(() => {});
     };
-  }, [navigation, status.isUnlocked, refreshStatus, refreshVaultItems]);
+  }, [navigation, status.isUnlocked, refreshStatus, loadHidden]);
 
   const handleSetupComplete = async (entered) => {
     setAuthError('');
@@ -107,8 +136,9 @@ export default function SecureVaultScreen({ navigation, onMediaChanged }) {
       setPendingNewPin('');
       setSetupStep('new');
       MediaService.setSecureScreen(true).catch(() => {});
+      await loadHidden();
     } catch (err) {
-      setAuthError(err.message || 'Unable to create vault passcode.');
+      setAuthError(err.message || 'Unable to create passcode.');
       setSetupPin('');
       setPendingNewPin('');
       setSetupStep('new');
@@ -127,6 +157,7 @@ export default function SecureVaultScreen({ navigation, onMediaChanged }) {
       if (res?.unlocked) {
         setUnlockPin('');
         MediaService.setSecureScreen(true).catch(() => {});
+        await loadHidden();
       } else {
         setUnlockPin('');
         setShakeKey((k) => k + 1);
@@ -154,6 +185,7 @@ export default function SecureVaultScreen({ navigation, onMediaChanged }) {
       const ok = await unlockWithBiometric();
       if (ok) {
         MediaService.setSecureScreen(true).catch(() => {});
+        await loadHidden();
       }
     } catch (err) {
       setAuthError(err.message || 'Biometric unlock cancelled.');
@@ -164,15 +196,21 @@ export default function SecureVaultScreen({ navigation, onMediaChanged }) {
 
   const confirmVaultReset = () => {
     showDialog(
-      'Permanently Reset Secure Vault?',
-      'This will destroy your encryption keys and permanently delete ALL encrypted files inside the Secure Vault. This cannot be undone.',
+      'Reset Hidden Album Passcode?',
+      'This will reset your passcode and remove locked items. Continue?',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Destroy & Reset',
+          text: 'Reset',
           style: 'destructive',
           onPress: async () => {
+            const all = [...hiddenPhotos, ...hiddenVideos];
+            for (const item of all) {
+              await HiddenAlbumService.deleteHiddenMedia(item.id).catch(() => {});
+            }
             await resetVault();
+            setHiddenPhotos([]);
+            setHiddenVideos([]);
             setShowRecoveryModal(false);
             setSetupStep('new');
             setSetupPin('');
@@ -185,160 +223,153 @@ export default function SecureVaultScreen({ navigation, onMediaChanged }) {
     );
   };
 
-  const tryDeleteOriginal = async (uri, fileName) => {
+  const tryDeleteOriginal = async (mediaItem) => {
+    const { uri, fileName } = mediaItem;
     try {
       const deleted = await runWithExternalDialog(() => MediaService.deleteMediaItem(uri));
       if (deleted) {
+        await onMediaHidden?.(mediaItem);
         onMediaChanged?.();
         showDialog(
-          'Locked & Hidden',
-          `"${fileName}" is now encrypted inside your Secure Vault and the original file was removed from your phone.`,
+          'Moved to Hidden Album',
+          `"${fileName}" is now hidden inside KlipTease and removed from your phone & File Manager.`,
         );
       } else {
         showDialog(
           'Original Still on Phone',
-          `"${fileName}" is safely encrypted in your vault, but the original copy was not removed.`,
+          `"${fileName}" is saved in Hidden Album, but the original copy was not removed.`,
           [
             { text: 'Keep Original', style: 'cancel' },
             {
               text: 'Remove Original',
               style: 'destructive',
-              onPress: () => tryDeleteOriginal(uri, fileName),
+              onPress: () => tryDeleteOriginal(mediaItem),
             },
           ],
         );
       }
     } catch {
       showDialog(
-        'Encrypted Copy Saved',
-        `"${fileName}" is encrypted in your vault. Android prevented removing this file automatically—please delete it from your File Manager or Gallery app.`,
+        'Hidden Copy Saved',
+        `"${fileName}" is inside Hidden Album. Please delete the original manually from your Gallery or File Manager.`,
       );
     }
   };
 
-  const handleImportFile = async () => {
+  const handlePickToHide = async (mimeFilter = '*/*') => {
     try {
-      const picked = await runWithExternalDialog(() => MediaService.pickMediaFile('*/*'));
+      const picked = await runWithExternalDialog(() => MediaService.pickMediaFile(mimeFilter));
       if (!picked) return;
 
       showDialog(
-        'Lock in Secure Vault',
-        `Encrypt "${picked.fileName}" with AES-256-GCM and remove the original from your phone & File Manager?`,
+        'Hide in Private Album',
+        `Hide "${picked.fileName}" inside Hidden Album and remove the original from your phone & File Manager?`,
         [
           {
-            text: 'Lock & Remove Original',
-            onPress: () => runEncrypt(picked, true),
+            text: 'Hide & Remove Original',
+            onPress: () => runHide(picked, true),
           },
           {
             text: 'Keep Original Copy',
-            onPress: () => runEncrypt(picked, false),
+            onPress: () => runHide(picked, false),
           },
           { text: 'Cancel', style: 'cancel' },
         ],
       );
     } catch (err) {
-      showDialog('Import Failed', err.message || 'Unable to open system picker.');
+      showDialog('Picker Error', err.message || 'Unable to open file picker.');
     }
   };
 
-  const runEncrypt = async (picked, removeOriginal) => {
-    const sub = EncryptionService.subscribeProgress((ev) => {
-      if (ev.operation === 'encrypt') {
-        setProgress(ev.progress || 0);
-      }
-    });
-    setBusyMessage(`Encrypting "${picked.fileName}"...`);
-    setProgress(0);
-    let entry = null;
+  const runHide = async (picked, removeOriginal) => {
+    setBusyMessage(`Hiding "${picked.fileName}"...`);
+    let result = null;
     try {
-      entry = await EncryptionService.encryptAndAddToVault(picked, { removeOriginal });
-      await refreshVaultItems();
-      if (entry.originalDeleted) {
+      result = await HiddenAlbumService.hideMediaFile(picked, { removeOriginal });
+      await loadHidden();
+      if (result.originalDeleted) {
+        await onMediaHidden?.(picked);
         onMediaChanged?.();
         showDialog(
-          'Locked & Hidden',
-          `"${picked.fileName}" is encrypted inside your Secure Vault and the original file was removed.`,
+          'Moved to Hidden Album',
+          `"${picked.fileName}" is now hidden and removed from your phone & File Manager.`,
         );
       }
     } catch (err) {
-      showDialog('Encryption Error', err.message || 'Failed to encrypt file.');
+      showDialog('Unable to Hide File', err.message || 'Failed to move file to Hidden Album.');
     } finally {
-      sub();
       setBusyMessage(null);
-      setProgress(0);
     }
 
-    // Trigger Android 11+ system delete confirmation after encryption finishes
-    if (entry && removeOriginal && !entry.originalDeleted) {
-      await tryDeleteOriginal(picked.uri, picked.fileName);
+    if (result && removeOriginal && !result.originalDeleted) {
+      await tryDeleteOriginal(picked);
     }
   };
 
-  const handleOpenVaultItem = async (item) => {
-    const sub = EncryptionService.subscribeProgress((ev) => {
-      if (ev.operation === 'decrypt') {
-        setProgress(ev.progress || 0);
-      }
+  const openPhoto = (item) => {
+    const idx = Math.max(0, hiddenPhotos.findIndex((p) => p.id === item.id));
+    navigation.navigate('ImageViewer', {
+      item,
+      gallery: hiddenPhotos.length ? hiddenPhotos : [item],
+      initialIndex: idx,
+      isVaultItem: true,
     });
-    setBusyMessage('Verifying tag & decrypting...');
-    setProgress(0);
-    try {
-      const tempUri = await EncryptionService.decryptForViewing(item);
-      if (item.mediaType === 'video') {
-        navigation.navigate('VideoPlayer', {
-          item: { ...item, uri: tempUri, size: item.originalSize },
-          playlist: [{ ...item, uri: tempUri, size: item.originalSize }],
-          initialIndex: 0,
-          isVaultItem: true,
-          tempDecryptedPath: tempUri,
-        });
-      } else {
-        navigation.navigate('ImageViewer', {
-          item: { ...item, uri: tempUri, size: item.originalSize },
-          gallery: [{ ...item, uri: tempUri, size: item.originalSize }],
-          initialIndex: 0,
-          isVaultItem: true,
-          tempDecryptedPath: tempUri,
-        });
-      }
-    } catch (err) {
-      showDialog('Decryption Failed', err.message || 'Authentication tag check failed.');
-    } finally {
-      sub();
-      setBusyMessage(null);
-      setProgress(0);
-    }
+  };
+
+  const openVideo = (item) => {
+    const idx = Math.max(0, hiddenVideos.findIndex((v) => v.id === item.id));
+    navigation.navigate('VideoPlayer', {
+      item,
+      playlist: hiddenVideos.length ? hiddenVideos : [item],
+      initialIndex: idx,
+      isVaultItem: true,
+    });
   };
 
   const handleItemOptions = (item) => {
-    showDialog(item.fileName, `AES-256-GCM · ${formatFileSize(item.encryptedSize)}`, [
-      { text: 'Open (Decrypt Temporarily)', onPress: () => handleOpenVaultItem(item) },
+    showDialog(item.fileName, `${item.mediaType === 'video' ? 'Hidden Video' : 'Hidden Photo'} · ${formatFileSize(item.size)}`, [
       {
-        text: 'Export Decrypted Copy',
+        text: item.mediaType === 'video' ? 'Play Video' : 'View Photo',
+        onPress: () => (item.mediaType === 'video' ? openVideo(item) : openPhoto(item)),
+      },
+      {
+        text: 'Unhide (Restore to Gallery)',
         onPress: async () => {
-          setBusyMessage('Exporting decrypted file...');
+          setBusyMessage('Restoring to Gallery...');
           try {
-            const exportedUri = await EncryptionService.exportFromVault(item);
-            await runWithExternalDialog(() => MediaService.shareFile(exportedUri, item.mimeType));
+            await HiddenAlbumService.unhideMediaFile(item.id);
+            await loadHidden();
+            onMediaChanged?.();
+            showDialog(
+              'Restored to Gallery',
+              `"${item.fileName}" has been restored back to your phone Gallery.`,
+            );
           } catch (err) {
-            showDialog('Export Failed', err.message || 'Unable to export file.');
+            showDialog('Restore Failed', err.message || 'Unable to restore file.');
           } finally {
             setBusyMessage(null);
           }
         },
       },
       {
+        text: 'Share',
+        onPress: () =>
+          runWithExternalDialog(() =>
+            MediaService.shareFile(item.uri, item.mimeType).catch(() => {}),
+          ),
+      },
+      {
         text: 'Delete Permanently',
         style: 'destructive',
         onPress: () => {
-          showDialog('Delete Encrypted File', `Permanently destroy "${item.fileName}"?`, [
+          showDialog('Delete Permanently', `Delete "${item.fileName}" from Hidden Album?`, [
             { text: 'Cancel', style: 'cancel' },
             {
               text: 'Delete',
               style: 'destructive',
               onPress: async () => {
-                await EncryptionService.removeFromVault(item.id);
-                await refreshVaultItems();
+                await HiddenAlbumService.deleteHiddenMedia(item.id);
+                await loadHidden();
               },
             },
           ]);
@@ -348,25 +379,25 @@ export default function SecureVaultScreen({ navigation, onMediaChanged }) {
     ]);
   };
 
-  // 1. Inside Vault: Create 4-Digit Passcode directly on entry when not set up yet
+  // 1. First entry: Create 4-digit passcode directly inside Hidden Album
   if (!status.isSetup) {
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
         <CustomHeader
-          title="Secure Vault"
+          title="Hidden Album"
           subtitle="Create 4-Digit Passcode"
           onBack={() => navigation.goBack()}
         />
         <ScrollView contentContainerStyle={styles.authScroll} showsVerticalScrollIndicator={false}>
           <View style={[styles.authBadge, { backgroundColor: colors.primarySoft, borderTopColor: colors.primary }]}>
-            <Icon name="shield" size={30} color={colors.primary} />
+            <Icon name="lock" size={28} color={colors.primary} />
           </View>
           <Text style={[typography.title, styles.authTitle, { color: colors.text }]}>
-            {setupStep === 'new' ? 'Create Vault Passcode' : 'Confirm Vault Passcode'}
+            {setupStep === 'new' ? 'Create Privacy Passcode' : 'Confirm Privacy Passcode'}
           </Text>
           <Text style={[typography.body, styles.authSub, { color: colors.textSecondary }]}>
             {setupStep === 'new'
-              ? 'Set a 4-digit code to lock and encrypt private photos & videos.'
+              ? 'Set a 4-digit passcode to hide private photos and videos away from your Gallery & File Manager.'
               : 'Re-enter your 4-digit passcode to confirm.'}
           </Text>
 
@@ -381,7 +412,7 @@ export default function SecureVaultScreen({ navigation, onMediaChanged }) {
           )}
 
           {authBusy ? (
-            <LoadingIndicator compact message="Deriving hardware-backed vault key..." />
+            <LoadingIndicator compact message="Setting up private passcode..." />
           ) : (
             <PasscodePad
               value={setupPin}
@@ -391,25 +422,18 @@ export default function SecureVaultScreen({ navigation, onMediaChanged }) {
               disabled={authBusy}
             />
           )}
-
-          <View style={[styles.securityNote, { backgroundColor: colors.card, borderColor: colors.borderSubtle, borderRadius: radii.lg }]}>
-            <Icon name="lock" size={16} color={colors.secondary} />
-            <Text style={[typography.caption, styles.noteText, { color: colors.textSecondary }]}>
-              Protected with AES-256-GCM, PBKDF2-HMAC-SHA256 &amp; Android Keystore. Your code is never stored in plain text.
-            </Text>
-          </View>
         </ScrollView>
       </SafeAreaView>
     );
   }
 
-  // 2. Inside Vault: Unlock 4-Digit Passcode directly on entry when locked
+  // 2. Locked: Unlock 4-digit passcode directly inside Hidden Album
   if (!status.isUnlocked) {
     const isLockedOut = lockoutMs > 0;
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
         <CustomHeader
-          title="Secure Vault"
+          title="Hidden Album"
           subtitle="Locked"
           onBack={() => navigation.goBack()}
         />
@@ -423,13 +447,13 @@ export default function SecureVaultScreen({ navigation, onMediaChanged }) {
               },
             ]}
           >
-            <Icon name="lock" size={30} color={isLockedOut ? colors.danger : colors.primary} />
+            <Icon name="lock" size={28} color={isLockedOut ? colors.danger : colors.primary} />
           </View>
           <Text style={[typography.title, styles.authTitle, { color: colors.text }]}>
-            Enter Vault Passcode
+            Enter Privacy Passcode
           </Text>
           <Text style={[typography.body, styles.authSub, { color: colors.textSecondary }]}>
-            Unlock with your 4-digit passcode or biometrics to access encrypted media.
+            Unlock to view your hidden Photos &amp; Videos.
           </Text>
 
           {isLockedOut ? (
@@ -464,7 +488,7 @@ export default function SecureVaultScreen({ navigation, onMediaChanged }) {
             activeOpacity={0.7}
           >
             <Text style={[typography.caption, styles.forgotText, { color: colors.secondary }]}>
-              Forgot Passcode? View Recovery Policy
+              Forgot Passcode?
             </Text>
           </TouchableOpacity>
         </ScrollView>
@@ -489,7 +513,7 @@ export default function SecureVaultScreen({ navigation, onMediaChanged }) {
                   style={[styles.resetBtn, { backgroundColor: colors.dangerSoft, borderColor: colors.danger, borderRadius: radii.md }]}
                 >
                   <Text style={[typography.subtitle, { color: colors.danger }]}>
-                    Reset Vault &amp; Delete All Encrypted Files
+                    Reset Passcode &amp; Clear Hidden Album
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -506,86 +530,208 @@ export default function SecureVaultScreen({ navigation, onMediaChanged }) {
     );
   }
 
-  // 3. Unlocked Vault View
-  const totalVaultBytes = vaultItems.reduce((sum, i) => sum + (i.encryptedSize || 0), 0);
+  // 3. Unlocked OriginOS-style Hidden Album (All / Photos / Videos)
+  const totalBytes = [...hiddenPhotos, ...hiddenVideos].reduce((s, i) => s + (i.size || 0), 0);
+  const totalCount = hiddenPhotos.length + hiddenVideos.length;
+  const pickMime = category === 'photos' ? 'image/*' : category === 'videos' ? 'video/*' : '*/*';
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
       <CustomHeader
-        title="Secure Vault"
-        subtitle={`${vaultItems.length} encrypted · ${formatFileSize(totalVaultBytes)}`}
+        title="Hidden Album"
+        subtitle={`${hiddenPhotos.length} photos · ${hiddenVideos.length} videos · ${formatFileSize(totalBytes)}`}
         onBack={() => navigation.goBack()}
         rightActions={[
-          { key: 'import', icon: 'plus', onPress: handleImportFile },
+          { key: 'add', icon: 'plus', onPress: () => handlePickToHide(pickMime) },
           { key: 'lock', icon: 'lock', active: true, onPress: lockVault },
         ]}
       />
 
-      {busyMessage ? (
-        <LoadingIndicator message={busyMessage} progress={progress} />
-      ) : (
-        <FlatList
-          data={vaultItems}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.listContent}
-          ListHeaderComponent={
-            <View style={[styles.securityBanner, { backgroundColor: colors.card, borderColor: colors.borderSubtle, borderRadius: radii.lg }]}>
-              <Icon name="shield" size={18} color={colors.success} />
-              <View style={styles.bannerText}>
-                <Text style={[typography.bodyMedium, { color: colors.text }]}>
-                  AES-256-GCM · Hardware Keystore Active
-                </Text>
-                <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                  Originals are removed from your phone &amp; File Manager once you confirm deletion. Screenshots are blocked.
-                </Text>
-              </View>
-            </View>
-          }
-          ListEmptyComponent={
-            <EmptyState
-              icon="shield"
-              title="No encrypted files yet"
-              description="Tap + to pick an image or video, encrypt it offline with AES-256-GCM, and remove the original from your phone."
-              actionLabel="Lock Image or Video"
-              onAction={handleImportFile}
-            />
-          }
-          renderItem={({ item }) => (
+      {/* OriginOS-style Category Switcher: All | Photos | Videos */}
+      <View style={styles.tabRow}>
+        {CATEGORY_TABS.map((tab) => {
+          const active = category === tab.id;
+          const count =
+            tab.id === 'photos'
+              ? hiddenPhotos.length
+              : tab.id === 'videos'
+              ? hiddenVideos.length
+              : totalCount;
+          return (
             <TouchableOpacity
-              onPress={() => handleOpenVaultItem(item)}
-              onLongPress={() => handleItemOptions(item)}
-              activeOpacity={0.82}
+              key={tab.id}
+              activeOpacity={0.8}
+              onPress={() => setCategory(tab.id)}
               style={[
-                styles.vaultCard,
-                { backgroundColor: colors.card, borderColor: colors.borderSubtle, borderRadius: radii.lg },
+                styles.catTab,
+                {
+                  backgroundColor: active ? colors.primary : colors.card,
+                  borderColor: active ? colors.primary : colors.borderSubtle,
+                  borderRadius: radii.md,
+                },
               ]}
             >
-              <View style={[styles.iconTile, { backgroundColor: item.mediaType === 'video' ? colors.primarySoft : colors.secondarySoft }]}>
-                <Icon
-                  name={item.mediaType === 'video' ? 'video' : 'image'}
-                  size={22}
-                  color={item.mediaType === 'video' ? colors.primary : colors.secondary}
-                />
-              </View>
-              <View style={styles.itemMeta}>
-                <Text numberOfLines={1} style={[typography.subtitle, { color: colors.text }]}>
-                  {item.fileName}
-                </Text>
-                <Text style={[typography.caption, styles.itemSub, { color: colors.textMuted }]}>
-                  {formatFileSize(item.encryptedSize)} · {formatDate(item.addedAt)}
-                  {item.backedUp ? ' · Backed up' : ''}
-                </Text>
-              </View>
-              <View style={styles.lockPill}>
-                <Icon name="lock" size={14} color={colors.success} />
-              </View>
+              <Text
+                style={[
+                  typography.caption,
+                  styles.catLabel,
+                  { color: active ? '#FFFFFF' : colors.textSecondary },
+                ]}
+              >
+                {tab.label.toUpperCase()} ({count})
+              </Text>
             </TouchableOpacity>
-          )}
+          );
+        })}
+      </View>
+
+      {busyMessage ? (
+        <LoadingIndicator message={busyMessage} />
+      ) : totalCount === 0 ? (
+        <EmptyState
+          icon="lock"
+          title="Hidden Album is Empty"
+          description="Tap + below to hide private photos or videos. They disappear from your Gallery & File Manager and stay here behind your 4-digit passcode."
+          actionLabel="Hide Photos or Videos"
+          onAction={() => handlePickToHide('*/*')}
         />
+      ) : (
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+          {/* Separate Photos Category Section */}
+          {(category === 'all' || category === 'photos') ? (
+            <View style={styles.section}>
+              <View style={styles.sectionHead}>
+                <View style={styles.sectionTitleRow}>
+                  <Icon name="image" size={15} color={colors.primary} strokeWidth={2} />
+                  <Text style={[typography.heading, styles.sectionTitle, { color: colors.text }]}>
+                    PHOTOS ({hiddenPhotos.length})
+                  </Text>
+                </View>
+                {category === 'all' && hiddenPhotos.length > 6 ? (
+                  <TouchableOpacity onPress={() => setCategory('photos')}>
+                    <Text style={[typography.micro, { color: colors.primary }]}>VIEW ALL</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity onPress={() => handlePickToHide('image/*')}>
+                    <Text style={[typography.micro, { color: colors.primary }]}>+ ADD</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {hiddenPhotos.length === 0 ? (
+                <Text style={[typography.caption, styles.emptyInline, { color: colors.textMuted }]}>
+                  No hidden photos yet.
+                </Text>
+              ) : (
+                <View style={styles.photoGrid}>
+                  {(category === 'all' ? hiddenPhotos.slice(0, 9) : hiddenPhotos).map((item) => (
+                    <TouchableOpacity
+                      key={item.id}
+                      activeOpacity={0.82}
+                      onPress={() => openPhoto(item)}
+                      onLongPress={() => handleItemOptions(item)}
+                      style={[
+                        styles.photoTile,
+                        { backgroundColor: colors.card, borderColor: colors.borderSubtle },
+                      ]}
+                    >
+                      {item.thumbnail || item.uri ? (
+                        <Image
+                          source={{ uri: item.thumbnail || item.uri }}
+                          style={styles.fillImg}
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <Icon name="image" size={22} color={colors.textMuted} />
+                      )}
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+            </View>
+          ) : null}
+
+          {/* Separate Videos Category Section */}
+          {(category === 'all' || category === 'videos') ? (
+            <View style={styles.section}>
+              <View style={styles.sectionHead}>
+                <View style={styles.sectionTitleRow}>
+                  <Icon name="video" size={15} color={colors.primary} strokeWidth={2} />
+                  <Text style={[typography.heading, styles.sectionTitle, { color: colors.text }]}>
+                    VIDEOS ({hiddenVideos.length})
+                  </Text>
+                </View>
+                {category === 'all' && hiddenVideos.length > 4 ? (
+                  <TouchableOpacity onPress={() => setCategory('videos')}>
+                    <Text style={[typography.micro, { color: colors.primary }]}>VIEW ALL</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity onPress={() => handlePickToHide('video/*')}>
+                    <Text style={[typography.micro, { color: colors.primary }]}>+ ADD</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {hiddenVideos.length === 0 ? (
+                <Text style={[typography.caption, styles.emptyInline, { color: colors.textMuted }]}>
+                  No hidden videos yet.
+                </Text>
+              ) : (
+                <View style={styles.videoGrid}>
+                  {(category === 'all' ? hiddenVideos.slice(0, 6) : hiddenVideos).map((item) => (
+                    <TouchableOpacity
+                      key={item.id}
+                      activeOpacity={0.85}
+                      onPress={() => openVideo(item)}
+                      onLongPress={() => handleItemOptions(item)}
+                      style={[
+                        styles.videoCard,
+                        { backgroundColor: colors.card, borderColor: colors.borderSubtle },
+                      ]}
+                    >
+                      <View style={[styles.videoThumb, { backgroundColor: colors.cardElevated }]}>
+                        {item.thumbnail ? (
+                          <Image
+                            source={{ uri: item.thumbnail }}
+                            style={styles.fillImg}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <Icon name="video" size={26} color={colors.textMuted} />
+                        )}
+                        <View style={styles.playOverlay}>
+                          <View style={[styles.playBox, { borderColor: colors.primary }]}>
+                            <Icon name="play" size={14} color="#FFFFFF" filled />
+                          </View>
+                        </View>
+                        {item.is4K ? (
+                          <View style={[styles.badge4k, { backgroundColor: colors.primary }]}>
+                            <Text style={styles.badge4kText}>4K</Text>
+                          </View>
+                        ) : null}
+                        <View style={styles.durationStamp}>
+                          <Text style={styles.durationText}>{formatDuration(item.duration)}</Text>
+                        </View>
+                      </View>
+                      <View style={styles.videoInfo}>
+                        <Text numberOfLines={1} style={[typography.caption, { color: colors.text }]}>
+                          {item.fileName}
+                        </Text>
+                        <Text style={[typography.micro, styles.videoSize, { color: colors.textMuted }]}>
+                          {formatFileSize(item.size)}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+            </View>
+          ) : null}
+        </ScrollView>
       )}
 
       <TouchableOpacity
-        onPress={handleImportFile}
+        onPress={() => handlePickToHide(pickMime)}
         activeOpacity={0.86}
         style={[styles.fab, { backgroundColor: colors.primary, shadowColor: colors.primary }]}
       >
@@ -607,8 +753,8 @@ const styles = StyleSheet.create({
     paddingVertical: 24,
   },
   authBadge: {
-    width: 64,
-    height: 64,
+    width: 62,
+    height: 62,
     borderRadius: 6,
     borderTopWidth: 3,
     alignItems: 'center',
@@ -635,18 +781,6 @@ const styles = StyleSheet.create({
   },
   bannerSpacer: {
     height: 44,
-  },
-  securityNote: {
-    marginTop: 26,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 12,
-    borderWidth: 1,
-    maxWidth: 320,
-  },
-  noteText: {
-    flex: 1,
   },
   forgotBtn: {
     marginTop: 22,
@@ -686,50 +820,135 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     alignItems: 'center',
   },
-  listContent: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 110,
-  },
-  securityBanner: {
+  tabRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 14,
-    borderWidth: 1,
-    marginBottom: 14,
+    paddingHorizontal: H_PAD,
+    paddingTop: 12,
+    paddingBottom: 6,
+    gap: 8,
   },
-  bannerText: {
+  catTab: {
     flex: 1,
-  },
-  vaultCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 12,
+    paddingVertical: 9,
     borderWidth: 1,
-    marginBottom: 10,
-    gap: 12,
-  },
-  iconTile: {
-    width: 48,
-    height: 48,
-    borderRadius: 5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  itemMeta: {
-    flex: 1,
+  catLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.7,
   },
-  itemSub: {
-    marginTop: 3,
+  scrollContent: {
+    paddingHorizontal: H_PAD,
+    paddingBottom: 110,
   },
-  lockPill: {
+  section: {
+    marginTop: 18,
+  },
+  sectionHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  sectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  sectionTitle: {
+    fontSize: 12,
+    letterSpacing: 1.3,
+  },
+  emptyInline: {
+    paddingVertical: 14,
+  },
+  photoGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: PHOTO_GAP,
+  },
+  photoTile: {
+    width: PHOTO_SIZE,
+    height: PHOTO_SIZE,
+    borderWidth: 1,
+    borderRadius: 4,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+  },
+  videoCard: {
+    width: VIDEO_WIDTH,
+    borderWidth: 1,
+    borderRadius: 5,
+    overflow: 'hidden',
+    marginBottom: 10,
+  },
+  videoThumb: {
+    width: '100%',
+    aspectRatio: 16 / 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  fillImg: {
+    width: '100%',
+    height: '100%',
+  },
+  playOverlay: {
+    position: 'absolute',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playBox: {
     width: 30,
     height: 30,
     borderRadius: 4,
-    backgroundColor: 'rgba(34,197,94,0.12)',
+    borderWidth: 1.2,
+    backgroundColor: 'rgba(8,8,10,0.72)',
     alignItems: 'center',
     justifyContent: 'center',
+    paddingLeft: 2,
+  },
+  badge4k: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    borderBottomRightRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  badge4kText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '900',
+  },
+  durationStamp: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    borderTopLeftRadius: 4,
+    backgroundColor: 'rgba(8,8,10,0.85)',
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+  },
+  durationText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  videoInfo: {
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+  },
+  videoSize: {
+    marginTop: 2,
   },
   fab: {
     position: 'absolute',

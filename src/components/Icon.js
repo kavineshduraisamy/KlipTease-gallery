@@ -311,6 +311,143 @@ export default function Icon({ name, size = 22, color = '#F5F7FA', strokeWidth =
           <Path d="M3.34 19a10 10 0 1 1 17.32 0" {...strokeProps} />
         </Svg>
       );
+    case 'palette':
+      return (
+        <Svg {...props}>
+          <Path d="M12 2a10 10 0 1 0 10 10c0-1.66-1.34-3-3-3h-2.1a1.9 1.9 0 0 1-1.9-1.9c0-.46.16-.91.46-1.26.35-.41.54-.93.54-1.46A2.38 2.38 0 0 0 13.62 2H12z" {...strokeProps} />
+          <Circle cx="7.5" cy="11" r="1.2" fill={color} />
+          <Circle cx="10.5" cy="7.5" r="1.2" fill={color} />
+          <Circle cx="8.5" cy="15.5" r="1.2" fill={color} />
+        </Svg>
+      );
+    case 'moon':
+      return (
+        <Svg {...props}>
+          <Path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" {...strokeProps} />
+        </Svg>
+      );
+    case 'sliders':
+      return (
+        <Svg {...props}>
+          <Line x1="4" y1="6" x2="20" y2="6" {...strokeProps} />
+          <Line x1="4" y1="12" x2="20" y2="12" {...strokeProps} />
+          <Line x1="4" y1="18" x2="20" y2="18" {...strokeProps} />
+          <Circle cx="9" cy="6" r="2" fill={color} />
+          <Circle cx="15" cy="12" r="2" fill={color} />
+          <Circle cx="8" cy="18" r="2" fill={color} />
+        </Svg>
+      );
+    case 'playCircle':
+      return (
+        <Svg {...props}>
+          <Circle cx="12" cy="12" r="9.5" {...strokeProps} />
+          <Path d="M10 8.5l6 3.5-6 3.5v-7z" fill={color} />
+        </Svg>
+      );
+    case 'type':
+      return (
+        <Svg {...props}>
+          <Polyline points="5 6.5 5 4.5 19 4.5 19 6.5" {...strokeProps} />
+          <Line x1="12" y1="4.5" x2="12" y2="19.5" {...strokeProps} />
+          <Line x1="9" y1="19.5" x2="15" y2="19.5" {...strokeProps} />
+        </Svg>
+      );
+    case 'eye':
+      return (
+        <Svg {...props}>
+          <Path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7z" {...strokeProps} />
+          <Circle cx="12" cy="12" r="3" {...strokeProps} />
+        </Svg>
+      );
+    case 'eyeOff':
+      return (
+        <Svg {...props}>
+          <Path d="M17.94 17.94A10.9 10.9 0 0 1 12 19c-6.2 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94" {...strokeProps} />
+          <Path d="M9.9 4.24A10.5 10.5 0 0 1 12 4c6.2 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19" {...strokeProps} />
+          <Line x1="3" y1="3" x2="21" y2="21" {...strokeProps} />
+        </Svg>
+      );
+    case 'key':
+      return (
+        <Svg {...props}>
+          <Circle cx="8" cy="15" r="4" {...strokeProps} />
+          <Path d="M10.8 12.2L20 3" {...strokeProps} />
+          <Path d="M16 7l3 3" {...strokeProps} />
+          <Path d="M18.5 4.5l2 2" {...strokeProps} />
+        </Svg>
+      );
+    case 'clock':
+      return (
+        <Svg {...props}>
+          <Circle cx="12" cy="12" r="9.5" {...strokeProps} />
+          <Polyline points="12 6.5 12 12 15.8 14" {...strokeProps} />
+        </Svg>
+      );
+    case 'timer':
+      return (
+        <Svg {...props}>
+          <Line x1="9" y1="2.5" x2="15" y2="2.5" {...strokeProps} />
+          <Line x1="12" y1="2.5" x2="12" y2="5.5" {...strokeProps} />
+          <Circle cx="12" cy="13.5" r="8" {...strokeProps} />
+          <Line x1="12" y1="13.5" x2="15.5" y2="10" {...strokeProps} />
+        </Svg>
+      );
+    case 'filePlus':
+      return (
+        <Svg {...props}>
+          <Path d="M14 2.5H6a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8.5l-6-6z" {...strokeProps} />
+          <Polyline points="14 2.5 14 8.5 20 8.5" {...strokeProps} />
+          <Line x1="12" y1="12" x2="12" y2="18" {...strokeProps} />
+          <Line x1="9" y1="15" x2="15" y2="15" {...strokeProps} />
+        </Svg>
+      );
+    case 'fileText':
+      return (
+        <Svg {...props}>
+          <Path d="M14 2.5H6a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8.5l-6-6z" {...strokeProps} />
+          <Polyline points="14 2.5 14 8.5 20 8.5" {...strokeProps} />
+          <Line x1="8" y1="13" x2="16" y2="13" {...strokeProps} />
+          <Line x1="8" y1="17" x2="13" y2="17" {...strokeProps} />
+        </Svg>
+      );
+    case 'layers':
+      return (
+        <Svg {...props}>
+          <Polyline points="12 2.5 2.5 7.5 12 12.5 21.5 7.5 12 2.5" {...strokeProps} />
+          <Polyline points="2.5 12.5 12 17.5 21.5 12.5" {...strokeProps} />
+          <Polyline points="2.5 17 12 22 21.5 17" {...strokeProps} />
+        </Svg>
+      );
+    case 'globe':
+      return (
+        <Svg {...props}>
+          <Circle cx="12" cy="12" r="9.5" {...strokeProps} />
+          <Line x1="2.5" y1="12" x2="21.5" y2="12" {...strokeProps} />
+          <Path d="M12 2.5a14 14 0 0 1 0 19M12 2.5a14 14 0 0 0 0 19" {...strokeProps} />
+        </Svg>
+      );
+    case 'toggle':
+      return (
+        <Svg {...props}>
+          <Rect x="2" y="6.5" width="20" height="11" rx="5.5" {...strokeProps} />
+          <Circle cx="16" cy="12" r="3" fill={color} />
+        </Svg>
+      );
+    case 'cpu':
+      return (
+        <Svg {...props}>
+          <Rect x="6" y="6" width="12" height="12" rx="2" {...strokeProps} />
+          <Rect x="9.5" y="9.5" width="5" height="5" rx="0.8" {...strokeProps} />
+          <Line x1="9" y1="2.5" x2="9" y2="6" {...strokeProps} />
+          <Line x1="15" y1="2.5" x2="15" y2="6" {...strokeProps} />
+          <Line x1="9" y1="18" x2="9" y2="21.5" {...strokeProps} />
+          <Line x1="15" y1="18" x2="15" y2="21.5" {...strokeProps} />
+          <Line x1="2.5" y1="9" x2="6" y2="9" {...strokeProps} />
+          <Line x1="2.5" y1="15" x2="6" y2="15" {...strokeProps} />
+          <Line x1="18" y1="9" x2="21.5" y2="9" {...strokeProps} />
+          <Line x1="18" y1="15" x2="21.5" y2="15" {...strokeProps} />
+        </Svg>
+      );
     default:
       return (
         <Svg {...props}>
