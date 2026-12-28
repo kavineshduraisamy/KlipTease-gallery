@@ -24,6 +24,7 @@ import {
   APP_INFO,
   AUTO_LOCK_OPTIONS,
   LANGUAGES,
+  LICENSE_NOTICE_TEXT,
   PLAYBACK_SPEEDS,
   PRIVACY_POLICY_TEXT,
   RECOVERY_POLICY_TEXT,
@@ -423,13 +424,22 @@ export default function SettingsScreen({ navigation }) {
             typography={typography}
             divider
           />
+          <NavRow
+            icon="copyright"
+            label="License, Notice & Copyright"
+            value="View"
+            onPress={() => showDialog('License, Notice & Copyright', LICENSE_NOTICE_TEXT)}
+            colors={colors}
+            typography={typography}
+            divider
+          />
         </Card>
         <View style={styles.creditFooter}>
           <Text style={[typography.micro, { color: colors.textMuted }]}>
-            {`${APP_INFO.name.toUpperCase()} · DEVELOPED BY ${APP_INFO.developer.toUpperCase()}`}
+            {APP_INFO.copyright.toUpperCase()}
           </Text>
           <Text style={[typography.caption, styles.creditSub, { color: colors.textMuted }]}>
-            100% Offline · Zero Cloud Data Collection
+            {`${APP_INFO.developerFullName} · ${APP_INFO.developerRole} · 100% Offline`}
           </Text>
         </View>
       </ScrollView>

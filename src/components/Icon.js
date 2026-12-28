@@ -465,6 +465,13 @@ export default function Icon({ name, size = 22, color = '#F5F7FA', strokeWidth =
           <Path d="M12 13.2a2.5 2.5 0 0 1 5 0v3.3" {...strokeProps} />
         </Svg>
       );
+    case 'copyright':
+      return (
+        <Svg {...props}>
+          <Circle cx="12" cy="12" r="9.5" {...strokeProps} />
+          <Path d="M14.8 9.2a4 4 0 1 0 0 5.6" {...strokeProps} />
+        </Svg>
+      );
     default:
       return (
         <Svg {...props}>

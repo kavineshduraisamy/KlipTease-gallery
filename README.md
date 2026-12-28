@@ -1,8 +1,12 @@
 # KlipTease
 
-**Developed by Kavinesh**
+> [!IMPORTANT]
+> **Copyright © 2026 Kavinesh Duraisamy (Single Developer). All Rights Reserved.**
+> LinkedIn: [kavineshduraisamy](https://www.linkedin.com/in/kavineshduraisamy/)
+>
+> **Mandatory Attribution Notice:** Anyone who clones, forks, or uses this source code **must keep the original author name (`Kavinesh Duraisamy`), copyright notices, `LICENSE`, `NOTICE`, and LinkedIn profile link intact and unmodified.** Removing or replacing attribution, or redistributing/publishing this app without permission, is prohibited. See [LICENSE](./LICENSE) and [NOTICE](./NOTICE).
 
-Offline-first 4K Image & Video Player with a hardware-backed AES-256-GCM Secure Vault, built with **React Native CLI (0.89.1)** and **JavaScript only** (no TypeScript, no Expo).
+Offline-first 4K Image & Video Player with a private on-device Hidden Album, built with **React Native CLI (0.89.1)** and **JavaScript only** (no TypeScript, no Expo).
 
 ## Privacy Policy
 
@@ -112,3 +116,13 @@ npm run lint
 
 - 4K decoding depends on device chipset hardware codecs (check **Settings → App Settings → 4K Hardware Codec Report** in-app).
 - On Android 11+, scoped storage may prevent silently deleting original files imported via the system document picker; the app notifies you when manual deletion of the original unencrypted copy is required.
+
+## License, Notice & Copyright
+
+> [!CAUTION]
+> **Do not remove or alter author attribution.** This software is protected by copyright and a mandatory attribution license.
+> - **Copyright:** © 2026 Kavinesh Duraisamy. All Rights Reserved.
+> - **Developer:** Kavinesh Duraisamy (Single Developer)
+> - **LinkedIn:** https://www.linkedin.com/in/kavineshduraisamy/
+> - **License:** [LICENSE](./LICENSE)
+> - **Notice:** [NOTICE](./NOTICE)

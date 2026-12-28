@@ -1,12 +1,32 @@
-export const APP_INFO = {
+/**
+ * Copyright (c) 2026 Kavinesh Duraisamy (Single Developer). All Rights Reserved.
+ * LinkedIn: https://www.linkedin.com/in/kavineshduraisamy/
+ * Notice: Mandatory attribution required under LICENSE and NOTICE.
+ * Do not remove or alter the developer name, copyright, or LinkedIn URL.
+ */
+export const APP_INFO = Object.freeze({
   name: 'KlipTease',
   developer: 'Kavinesh',
   developerFullName: 'Kavinesh Duraisamy',
   developerRole: 'Single Developer',
   linkedInUrl: 'https://www.linkedin.com/in/kavineshduraisamy/',
+  copyright: '© 2026 Kavinesh Duraisamy. All Rights Reserved.',
   version: '1.0.0',
   buildNumber: '1',
-};
+});
+
+export const LICENSE_NOTICE_TEXT =
+  'KlipTease — License, Notice & Copyright\n\n' +
+  '© 2026 Kavinesh Duraisamy (Single Developer)\n' +
+  'All Rights Reserved.\n\n' +
+  'LinkedIn:\n' +
+  'https://www.linkedin.com/in/kavineshduraisamy/\n\n' +
+  'IMPORTANT NOTICE:\n' +
+  'This application and its source code are the original work of Kavinesh Duraisamy.\n\n' +
+  'If you clone, fork, or use this repository, you MUST keep the original author name, ' +
+  'copyright notice, LICENSE file, NOTICE file, and LinkedIn link intact and unaltered.\n\n' +
+  'Removing or replacing attribution, or publishing/redistributing this app commercially ' +
+  'or on app stores without written permission, is strictly prohibited.';
 
 export const PRIVACY_POLICY_TEXT =
   'KlipTease — Privacy Policy\n' +
