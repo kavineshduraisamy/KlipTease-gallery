@@ -7,6 +7,7 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
@@ -902,14 +903,17 @@ public class VaultCryptoModule extends ReactContextBaseJavaModule {
                 boolean originalDeleted = false;
                 if (removeOriginal) {
                     try {
-                        if ("content".equals(sourceUri.getScheme())) {
+                        if (DocumentsContract.isDocumentUri(reactContext, sourceUri)) {
+                            originalDeleted = DocumentsContract.deleteDocument(resolver, sourceUri);
+                        } else if ("content".equals(sourceUri.getScheme())) {
                             originalDeleted = resolver.delete(sourceUri, null, null) > 0;
                         } else if ("file".equals(sourceUri.getScheme()) && sourceUri.getPath() != null) {
                             File orig = new File(sourceUri.getPath());
                             originalDeleted = orig.delete();
                         }
                     } catch (Exception ignored) {
-                        // Android 11+ scoped storage may require user confirmation to delete external file
+                        // Android 11+ scoped storage requires MediaStore.createDeleteRequest confirmation
+                        // handled immediately afterward by MediaGalleryModule.deleteMediaItem.
                         originalDeleted = false;
                     }
                 }
@@ -926,10 +930,15 @@ public class VaultCryptoModule extends ReactContextBaseJavaModule {
                 promise.resolve(res);
             } catch (SecurityException e) {
                 if (outFile != null) secureDeleteFile(outFile);
-                promise.reject("VAULT_LOCKED", "Unlock Secure Vault to encrypt files.");
+                if ("Vault is locked.".equals(e.getMessage())) {
+                    promise.reject("VAULT_LOCKED", "Vault locked. Please unlock Secure Vault and try again.");
+                } else {
+                    promise.reject("READ_DENIED", "Permission denied while reading the selected file.");
+                }
             } catch (Exception e) {
                 if (outFile != null) secureDeleteFile(outFile);
-                promise.reject("ENCRYPT_ERROR", "File encryption failed.");
+                String errType = e.getClass().getSimpleName();
+                promise.reject("ENCRYPT_ERROR", "File encryption failed (" + errType + ").");
             } finally {
                 if (dek != null) Arrays.fill(dek, (byte) 0);
                 if (fek != null) Arrays.fill(fek, (byte) 0);

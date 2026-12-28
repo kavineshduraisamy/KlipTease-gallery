@@ -27,6 +27,7 @@ const VaultContext = createContext({
   lockVault: async () => {},
   resetVault: async () => {},
   refreshVaultItems: async () => {},
+  runWithExternalDialog: async (fn) => fn(),
 });
 
 export function VaultProvider({ children }) {
@@ -45,6 +46,20 @@ export function VaultProvider({ children }) {
   });
   const [vaultItems, setVaultItems] = useState([]);
   const backgroundAtRef = useRef(null);
+  const externalDialogCountRef = useRef(0);
+  const externalCooldownUntilRef = useRef(0);
+
+  const runWithExternalDialog = useCallback(async (fn) => {
+    externalDialogCountRef.current += 1;
+    try {
+      return await fn();
+    } finally {
+      externalDialogCountRef.current = Math.max(0, externalDialogCountRef.current - 1);
+      // Small grace period so returning from Android picker/delete dialog does not trigger auto-lock
+      externalCooldownUntilRef.current = Date.now() + 1200;
+      backgroundAtRef.current = null;
+    }
+  }, []);
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -80,15 +95,23 @@ export function VaultProvider({ children }) {
   // Automatic background locking & temporary decrypted file cleanup
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
+      const inExternalDialog =
+        externalDialogCountRef.current > 0 || Date.now() < externalCooldownUntilRef.current;
+
       if (nextState === 'background' || nextState === 'inactive') {
+        if (inExternalDialog) {
+          // Do NOT lock the vault while the user is picking a file or confirming deletion
+          return;
+        }
         backgroundAtRef.current = Date.now();
-        // Always wipe decrypted temporary files when app leaves foreground
+        // Always wipe decrypted temporary files when app genuinely leaves foreground
         EncryptionService.cleanupDecryptedFiles().catch(() => {});
         if (nextState === 'background' && settings.autoLockTimeoutSeconds === 0 && status.isUnlocked) {
           lockVault();
         }
       } else if (nextState === 'active') {
         if (
+          !inExternalDialog &&
           status.isUnlocked &&
           backgroundAtRef.current &&
           settings.autoLockTimeoutSeconds > 0
@@ -176,6 +199,7 @@ export function VaultProvider({ children }) {
         lockVault,
         resetVault,
         refreshVaultItems,
+        runWithExternalDialog,
       }}
     >
       {children}

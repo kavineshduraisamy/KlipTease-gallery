@@ -109,30 +109,21 @@ export default function ImagesScreen({ navigation, media }) {
       {
         text: 'Move to Secure Vault',
         onPress: async () => {
-          if (!vault.status.isSetup) {
-            showDialog('Setup Vault', 'Set up a 4-digit passcode first in Settings → Secure Vault.');
+          if (!vault.status.isSetup || !vault.status.isUnlocked) {
             navigation.navigate('SecureVault');
-            return;
-          }
-          if (!vault.status.isUnlocked) {
-            navigation.navigate('PasscodeUnlock', { returnTo: 'Images' });
             return;
           }
           const sub = EncryptionService.subscribeProgress((ev) => {
             if (ev.operation === 'encrypt') setEncryptProgress(ev.progress || 0);
           });
           setEncrypting(true);
+          let entry = null;
           try {
-            const entry = await EncryptionService.encryptAndAddToVault(item, { removeOriginal: true });
+            entry = await EncryptionService.encryptAndAddToVault(item, { removeOriginal: true });
             await vault.refreshVaultItems();
             if (entry.originalDeleted) {
               media.removeMediaLocally(item.id);
-              showDialog('Encrypted', 'Image encrypted with AES-256-GCM and moved to Secure Vault.');
-            } else {
-              showDialog(
-                'Encrypted Copy Saved',
-                'Encrypted copy saved to Secure Vault. Android scoped storage kept the original — delete it manually if desired.',
-              );
+              showDialog('Locked & Hidden', 'Image encrypted with AES-256-GCM and original removed from your phone.');
             }
           } catch (err) {
             showDialog('Encryption Failed', err.message || 'Unable to encrypt image.');
@@ -140,6 +131,28 @@ export default function ImagesScreen({ navigation, media }) {
             sub();
             setEncrypting(false);
             setEncryptProgress(0);
+          }
+
+          if (entry && !entry.originalDeleted) {
+            try {
+              const deleted = await vault.runWithExternalDialog(() =>
+                MediaService.deleteMediaItem(item.uri),
+              );
+              if (deleted) {
+                media.removeMediaLocally(item.id);
+                showDialog('Locked & Hidden', 'Image encrypted in Secure Vault and original removed from your phone.');
+              } else {
+                showDialog(
+                  'Original Still on Phone',
+                  'Image is encrypted inside Secure Vault. Delete the original file manually if you want it completely hidden.',
+                );
+              }
+            } catch {
+              showDialog(
+                'Encrypted Copy Saved',
+                'Image is encrypted inside Secure Vault. Android prevented removing the original automatically—delete it from your Gallery or File Manager.',
+              );
+            }
           }
         },
       },

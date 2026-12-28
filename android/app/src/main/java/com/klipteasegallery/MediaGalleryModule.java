@@ -16,6 +16,7 @@ import android.media.AudioManager;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.media.MediaMetadataRetriever;
+import android.media.MediaScannerConnection;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -23,6 +24,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.os.StatFs;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Rational;
@@ -77,13 +79,24 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
                     return;
                 }
                 Uri uri = data.getData();
-                try {
-                    final int flags = data.getFlags()
-                        & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-                    if ((flags & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
-                        reactContext.getContentResolver().takePersistableUriPermission(uri, flags);
+                int grantedFlags = data.getFlags();
+                if ((grantedFlags & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
+                    try {
+                        reactContext.getContentResolver().takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        );
+                    } catch (Exception ignored) {
                     }
-                } catch (Exception ignored) {
+                }
+                if ((grantedFlags & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
+                    try {
+                        reactContext.getContentResolver().takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        );
+                    } catch (Exception ignored) {
+                    }
                 }
                 p.resolve(readDocumentInfo(uri));
             } else if (requestCode == REQUEST_DELETE_MEDIA && deletePromise != null) {
@@ -421,7 +434,11 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
         if (mimeFilter == null || "*/*".equals(mimeFilter)) {
             intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
         }
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        intent.addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        );
         activity.startActivityForResult(intent, REQUEST_PICK_MEDIA);
     }
 
@@ -455,12 +472,68 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
         }
     }
 
+    private Uri resolveMediaStoreUri(Uri uri) {
+        if (uri == null) return null;
+        if ("content".equals(uri.getScheme()) && "media".equals(uri.getAuthority())) {
+            return uri;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && DocumentsContract.isDocumentUri(reactContext, uri)) {
+            try {
+                Uri mediaUri = MediaStore.getMediaUri(reactContext, uri);
+                if (mediaUri != null) {
+                    return mediaUri;
+                }
+            } catch (Exception ignored) {
+            }
+            // Fallback manual mapping for com.android.providers.media.documents URIs
+            if ("com.android.providers.media.documents".equals(uri.getAuthority())) {
+                try {
+                    String docId = DocumentsContract.getDocumentId(uri);
+                    String[] parts = docId.split(":");
+                    if (parts.length == 2) {
+                        String type = parts[0];
+                        long id = Long.parseLong(parts[1]);
+                        if ("image".equals(type)) {
+                            return ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id);
+                        } else if ("video".equals(type)) {
+                            return ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id);
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return null;
+    }
+
+    private void notifyMediaRemoved(String path) {
+        if (path == null || path.isEmpty()) return;
+        try {
+            MediaScannerConnection.scanFile(reactContext, new String[]{path}, null, null);
+        } catch (Exception ignored) {
+        }
+    }
+
     @ReactMethod
     public void deleteMediaItem(String uriString, Promise promise) {
         try {
             Uri uri = Uri.parse(uriString);
             ContentResolver resolver = reactContext.getContentResolver();
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && "content".equals(uri.getScheme())) {
+
+            // 1. Direct file:// path deletion
+            if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+                File f = new File(uri.getPath());
+                boolean deleted = f.exists() && f.delete();
+                if (deleted) {
+                    notifyMediaRemoved(f.getAbsolutePath());
+                }
+                promise.resolve(deleted);
+                return;
+            }
+
+            // 2. Try MediaStore.createDeleteRequest on Android 11+ (handles MediaStore & media.documents URIs)
+            Uri mediaUri = resolveMediaStoreUri(uri);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mediaUri != null) {
                 Activity activity = reactContext.getCurrentActivity();
                 if (activity == null) {
                     promise.reject("NO_ACTIVITY", "No activity available for delete confirmation.");
@@ -470,7 +543,7 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
                     deletePromise.resolve(false);
                 }
                 deletePromise = promise;
-                PendingIntent pi = MediaStore.createDeleteRequest(resolver, Collections.singletonList(uri));
+                PendingIntent pi = MediaStore.createDeleteRequest(resolver, Collections.singletonList(mediaUri));
                 activity.startIntentSenderForResult(
                     pi.getIntentSender(),
                     REQUEST_DELETE_MEDIA,
@@ -478,7 +551,21 @@ public class MediaGalleryModule extends ReactContextBaseJavaModule {
                 );
                 return;
             }
-            int deleted = resolver.delete(uri, null, null);
+
+            // 3. Try DocumentsContract.deleteDocument for SAF/Downloads/File Manager URIs
+            if (DocumentsContract.isDocumentUri(reactContext, uri)) {
+                try {
+                    if (DocumentsContract.deleteDocument(resolver, uri)) {
+                        promise.resolve(true);
+                        return;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+
+            // 4. Legacy / direct ContentResolver delete
+            Uri target = mediaUri != null ? mediaUri : uri;
+            int deleted = resolver.delete(target, null, null);
             promise.resolve(deleted > 0);
         } catch (RecoverableSecurityException e) {
             promise.reject("NEEDS_PERMISSION", "System permission required to delete this file.");

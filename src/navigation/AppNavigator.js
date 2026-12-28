@@ -79,9 +79,12 @@ export default function AppNavigator() {
         </Stack.Screen>
         <Stack.Screen
           name="SecureVault"
-          component={SecureVaultScreen}
           options={{ animation: 'slide_from_right' }}
-        />
+        >
+          {(props) => (
+            <SecureVaultScreen {...props} onMediaChanged={media.refresh} />
+          )}
+        </Stack.Screen>
         <Stack.Screen
           name="VideoPlayer"
           options={{ animation: 'slide_from_bottom' }}
