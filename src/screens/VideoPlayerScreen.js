@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Dimensions,
   Modal,
   PanResponder,
@@ -24,7 +25,13 @@ import Icon from '../components/Icon';
 import { PLAYBACK_SPEEDS } from '../utils/constants';
 import { formatFileSize, formatSeconds, getResolutionLabel } from '../utils/helpers';
 
-export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) {
+export default function VideoPlayerScreen({
+  route,
+  navigation,
+  playbackPositions = {},
+  onVideoPlayed,
+  onPositionSaved,
+}) {
   const {
     item: initialItem,
     playlist = [],
@@ -43,6 +50,16 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
   const hideTimerRef = useRef(null);
   const currentTimeRef = useRef(0);
   const durationRef = useRef(0);
+  const lastSavedAtRef = useRef(0);
+  const currentItemRef = useRef(null);
+  const hasResumedRef = useRef(false);
+  const pendingResumeRef = useRef(null);
+  const playbackPositionsRef = useRef(playbackPositions);
+  const seekOriginRef = useRef(0);
+
+  useEffect(() => {
+    playbackPositionsRef.current = playbackPositions;
+  }, [playbackPositions]);
 
   const items = playlist.length > 0 ? playlist : initialItem ? [initialItem] : [];
   const [currentIndex, setCurrentIndex] = useState(
@@ -50,9 +67,25 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
   );
   const currentItem = items[currentIndex] || initialItem;
 
+  const getSavedSecSync = (item, map) => {
+    if (!item?.id || isVaultItem || !settings.rememberPlaybackPosition) return 0;
+    const saved = map?.[item.id];
+    if (!saved || saved.position <= 1) return 0;
+    const knownDur = (item.duration || 0) > 0 ? item.duration / 1000 : saved.duration || 0;
+    if (knownDur > 0 && saved.position >= knownDur - 3) return 0;
+    return saved.position;
+  };
+
+  const initialStartSec = getSavedSecSync(currentItem, playbackPositions);
+  const [activeStartMs, setActiveStartMs] = useState(
+    initialStartSec > 1 ? Math.floor(initialStartSec * 1000) : 0,
+  );
+  const [seekPreview, setSeekPreview] = useState(null); // { time, delta }
+  const activeItemIdRef = useRef(currentItem?.id || null);
+
   const [paused, setPaused] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
+  const [currentTime, setCurrentTime] = useState(initialStartSec);
+  const [duration, setDuration] = useState((currentItem?.duration || 0) / 1000);
   const [isSeeking, setIsSeeking] = useState(false);
   const [buffering, setBuffering] = useState(true);
   const [playbackRate, setPlaybackRate] = useState(settings.defaultPlaybackSpeed || 1.0);
@@ -125,24 +158,92 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
   }, [isVaultItem, tempDecryptedPath, settings.autoRotate]);
 
   useEffect(() => {
+    currentItemRef.current = currentItem;
+  }, [currentItem]);
+
+  const persistPosition = useCallback(
+    (force = false) => {
+      const item = currentItemRef.current;
+      if (isVaultItem || !settings.rememberPlaybackPosition || !item?.id) {
+        return;
+      }
+      const pos = currentTimeRef.current;
+      const dur = durationRef.current;
+      if (pos <= 1 && !(dur > 0 && pos >= dur - 3)) {
+        return;
+      }
+      const now = Date.now();
+      if (!force && now - lastSavedAtRef.current < 1000) {
+        return;
+      }
+      lastSavedAtRef.current = now;
+      SettingsService.savePlaybackPosition(item.id, pos, dur)
+        .then(() => {
+          onPositionSaved?.(item.id, pos, dur);
+        })
+        .catch(() => {});
+    },
+    [isVaultItem, settings.rememberPlaybackPosition, onPositionSaved],
+  );
+
+  // Save playback position immediately if app goes to background or is closed
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'background' || nextState === 'inactive') {
+        persistPosition(true);
+      }
+    });
+    return () => sub.remove();
+  }, [persistPosition]);
+
+  useEffect(() => {
     if (!currentItem) return;
     setErrorMsg(null);
     setBuffering(true);
-    setCurrentTime(0);
-    currentTimeRef.current = 0;
+    setSeekPreview(null);
+    lastSavedAtRef.current = 0;
+
+    const isSameInitialMount = activeItemIdRef.current === currentItem.id && activeStartMs > 0;
+    const syncStartSec = isSameInitialMount
+      ? activeStartMs / 1000
+      : getSavedSecSync(currentItem, playbackPositionsRef.current);
+
+    activeItemIdRef.current = currentItem.id;
+    const nextStartMs = syncStartSec > 1 ? Math.floor(syncStartSec * 1000) : 0;
+    if (nextStartMs !== activeStartMs) {
+      setActiveStartMs(nextStartMs);
+    }
+
+    currentTimeRef.current = syncStartSec;
+    setCurrentTime(syncStartSec);
+    durationRef.current = (currentItem.duration || 0) / 1000;
+    setDuration(durationRef.current);
+
+    if (syncStartSec > 1) {
+      pendingResumeRef.current = { position: syncStartSec, duration: durationRef.current };
+      hasResumedRef.current = false;
+    } else {
+      pendingResumeRef.current = null;
+      hasResumedRef.current = false;
+      if (!isVaultItem && settings.rememberPlaybackPosition && currentItem?.id) {
+        SettingsService.loadPlaybackPositions()
+          .then((positions) => {
+            const saved = positions[currentItem.id];
+            if (saved && saved.position > 1) {
+              pendingResumeRef.current = saved;
+            }
+          })
+          .catch(() => {});
+      }
+    }
+
     if (!isVaultItem && onVideoPlayed) {
       onVideoPlayed(currentItem);
     }
     return () => {
-      if (!isVaultItem && settings.rememberPlaybackPosition && currentItem?.id) {
-        SettingsService.savePlaybackPosition(
-          currentItem.id,
-          currentTimeRef.current,
-          durationRef.current,
-        );
-      }
+      persistPosition(true);
     };
-  }, [currentItem?.id, isVaultItem, settings.rememberPlaybackPosition, onVideoPlayed, currentItem]);
+  }, [currentItem?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     scheduleHide();
@@ -203,12 +304,22 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
     setAudioTracks(Array.isArray(meta.audioTracks) ? meta.audioTracks : []);
     setTextTracks(Array.isArray(meta.textTracks) ? meta.textTracks : []);
 
-    // Resume playback from last saved position
-    if (!isVaultItem && settings.rememberPlaybackPosition && currentItem?.id) {
-      const positions = await SettingsService.loadPlaybackPositions();
-      const saved = positions[currentItem.id];
-      if (saved && saved.position > 2 && saved.position < (meta.duration || 0) - 3) {
-        videoRef.current?.seek(saved.position);
+    // Fast resume safety net (ExoPlayer already receives startPosition in source)
+    if (!isVaultItem && settings.rememberPlaybackPosition && currentItem?.id && !hasResumedRef.current) {
+      hasResumedRef.current = true;
+      let saved = pendingResumeRef.current;
+      if (!saved && activeStartMs <= 0) {
+        const positions = await SettingsService.loadPlaybackPositions();
+        saved = positions[currentItem.id];
+      }
+      pendingResumeRef.current = null;
+      const knownDur = loadedDur > 0 ? loadedDur : (saved?.duration || 0);
+      if (saved && saved.position > 1 && (knownDur <= 0 || saved.position < knownDur - 3)) {
+        const currentPos = typeof meta.currentPosition === 'number' ? meta.currentPosition : -1;
+        // Only seek manually if startPosition was ignored by the container/codec
+        if (activeStartMs <= 0 || (currentPos >= 0 && Math.abs(currentPos - saved.position) > 2.5)) {
+          videoRef.current?.seek(saved.position);
+        }
         setCurrentTime(saved.position);
         currentTimeRef.current = saved.position;
       }
@@ -224,6 +335,7 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
     if (!isSeeking && typeof data.currentTime === 'number') {
       setCurrentTime(data.currentTime);
       currentTimeRef.current = data.currentTime;
+      persistPosition(false);
     }
   };
 
@@ -232,6 +344,7 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
     videoRef.current?.seek(next);
     setCurrentTime(next);
     currentTimeRef.current = next;
+    persistPosition(true);
     scheduleHide();
   };
 
@@ -259,6 +372,16 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
     if (currentIndex < items.length - 1) setCurrentIndex((i) => i + 1);
   };
 
+  const videoUri = isVaultItem && tempDecryptedPath ? tempDecryptedPath : currentItem?.uri;
+  const videoSource = useMemo(() => {
+    if (!videoUri) return null;
+    const src = { uri: videoUri };
+    if (activeStartMs > 0) {
+      src.startPosition = activeStartMs;
+    }
+    return src;
+  }, [videoUri, activeStartMs]);
+
   if (!currentItem) {
     return (
       <View style={[styles.container, { backgroundColor: '#000' }]}>
@@ -267,7 +390,6 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
     );
   }
 
-  const videoUri = isVaultItem && tempDecryptedPath ? tempDecryptedPath : currentItem.uri;
   const resText = getResolutionLabel(naturalSize.width, naturalSize.height);
   const is4KVideo =
     Math.max(naturalSize.width || 0, naturalSize.height || 0) >= 3840 ||
@@ -278,13 +400,15 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
       <StatusBar hidden={isFullscreen || !controlsVisible} backgroundColor="#000000" barStyle="light-content" />
 
       <Video
+        key={currentItem.id}
         ref={videoRef}
-        source={{ uri: videoUri }}
+        source={videoSource}
         style={StyleSheet.absoluteFill}
         resizeMode="contain"
         paused={paused}
         rate={playbackRate}
         volume={volume}
+        progressUpdateInterval={250}
         selectedAudioTrack={selectedAudioTrack}
         selectedTextTrack={selectedTextTrack}
         subtitleStyle={{
@@ -297,6 +421,8 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
         onProgress={handleProgress}
         onBuffer={({ isBuffering }) => setBuffering(isBuffering)}
         onEnd={() => {
+          currentTimeRef.current = durationRef.current;
+          persistPosition(true);
           if (currentIndex < items.length - 1) {
             goNext();
           } else {
@@ -317,6 +443,27 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
         onPress={() => setControlsVisible((v) => !v)}
         style={StyleSheet.absoluteFill}
       />
+
+      {/* VLC-style Live Seek Seconds HUD */}
+      {seekPreview ? (
+        <View style={styles.seekHudWrap} pointerEvents="none">
+          <View style={[styles.seekHudCard, { borderColor: colors.primary, borderRadius: radii.md }]}>
+            <View style={styles.seekHudTop}>
+              <Text style={styles.seekHudTime}>{formatSeconds(seekPreview.time)}</Text>
+              {Math.abs(seekPreview.delta) >= 1 ? (
+                <Text style={[styles.seekHudDelta, { color: colors.primary }]}>
+                  {`[${seekPreview.delta > 0 ? '+' : '-'}${formatSeconds(Math.abs(seekPreview.delta))}]`}
+                </Text>
+              ) : null}
+            </View>
+            {duration > 0 ? (
+              <Text style={styles.seekHudTotal}>
+                {`${formatSeconds(seekPreview.time)} / ${formatSeconds(duration)}`}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
 
       {/* Gesture HUD (Brightness / Volume) */}
       {gestureHud ? (
@@ -417,12 +564,24 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
                 minimumTrackTintColor={colors.primary}
                 maximumTrackTintColor="rgba(255,255,255,0.32)"
                 thumbTintColor={colors.primary}
-                onSlidingStart={() => setIsSeeking(true)}
+                onSlidingStart={() => {
+                  setIsSeeking(true);
+                  seekOriginRef.current = currentTimeRef.current;
+                  setSeekPreview({ time: currentTimeRef.current, delta: 0 });
+                  if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+                }}
+                onValueChange={(val) => {
+                  currentTimeRef.current = val;
+                  setCurrentTime(val);
+                  setSeekPreview({ time: val, delta: val - seekOriginRef.current });
+                }}
                 onSlidingComplete={(val) => {
                   setIsSeeking(false);
+                  setSeekPreview(null);
                   videoRef.current?.seek(val);
                   setCurrentTime(val);
                   currentTimeRef.current = val;
+                  persistPosition(true);
                   scheduleHide();
                 }}
               />
@@ -443,7 +602,10 @@ export default function VideoPlayerScreen({ route, navigation, onVideoPlayed }) 
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => {
-                  setPaused((p) => !p);
+                  setPaused((p) => {
+                    if (!p) persistPosition(true);
+                    return !p;
+                  });
                   scheduleHide();
                 }}
                 style={[styles.playBig, { backgroundColor: colors.primary }]}
@@ -668,6 +830,41 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#000000',
+  },
+  seekHudWrap: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 25,
+    elevation: 25,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  seekHudCard: {
+    backgroundColor: 'rgba(10,10,14,0.88)',
+    borderWidth: 1,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    alignItems: 'center',
+    gap: 4,
+  },
+  seekHudTop: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 8,
+  },
+  seekHudTime: {
+    color: '#FFFFFF',
+    fontSize: 28,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  seekHudDelta: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  seekHudTotal: {
+    color: '#CBD5E1',
+    fontSize: 12,
+    fontWeight: '700',
   },
   topBar: {
     position: 'absolute',

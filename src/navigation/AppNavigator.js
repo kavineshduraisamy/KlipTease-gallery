@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -57,6 +57,25 @@ export default function AppNavigator() {
     SettingsService.loadPlaybackPositions().then(setPlaybackPositions).catch(() => {});
   }, [media.recentVideos.length]);
 
+  const handlePositionSaved = useCallback((mediaId, positionSec, durationSec) => {
+    if (!mediaId) return;
+    setPlaybackPositions((prev) => {
+      if (durationSec > 0 && positionSec >= durationSec - 3) {
+        if (!Object.prototype.hasOwnProperty.call(prev, mediaId)) return prev;
+        const next = { ...prev };
+        delete next[mediaId];
+        return next;
+      }
+      if (positionSec > 1) {
+        return {
+          ...prev,
+          [mediaId]: { position: positionSec, duration: durationSec || 0, updatedAt: Date.now() },
+        };
+      }
+      return prev;
+    });
+  }, []);
+
   const navTheme = {
     ...(isDark ? DarkTheme : DefaultTheme),
     colors: {
@@ -96,7 +115,9 @@ export default function AppNavigator() {
           {(props) => (
             <VideoPlayerScreen
               {...props}
+              playbackPositions={playbackPositions}
               onVideoPlayed={media.markVideoPlayed}
+              onPositionSaved={handlePositionSaved}
             />
           )}
         </Stack.Screen>

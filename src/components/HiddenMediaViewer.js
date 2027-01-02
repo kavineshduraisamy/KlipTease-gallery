@@ -35,6 +35,7 @@ export default function HiddenMediaViewer({
   const hideTimerRef = useRef(null);
   const pausedRef = useRef(false);
   const isSeekingRef = useRef(false);
+  const seekOriginRef = useRef(0);
   const currentTimeRef = useRef(0);
   const durationRef = useRef(0);
 
@@ -51,6 +52,7 @@ export default function HiddenMediaViewer({
   const [showInfo, setShowInfo] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
+  const [seekPreview, setSeekPreview] = useState(null);
   const [toastMsg, setToastMsg] = useState('');
   const toastTimerRef = useRef(null);
 
@@ -107,6 +109,7 @@ export default function HiddenMediaViewer({
     translateX.setValue(0);
     translateY.setValue(0);
     isSeekingRef.current = false;
+    setSeekPreview(null);
     setCurrentTime(0);
     currentTimeRef.current = 0;
     setDuration((currentItem?.duration || 0) / 1000);
@@ -485,14 +488,18 @@ export default function HiddenMediaViewer({
                     thumbTintColor={colors.primary}
                     onSlidingStart={() => {
                       isSeekingRef.current = true;
+                      seekOriginRef.current = currentTimeRef.current;
+                      setSeekPreview({ time: currentTimeRef.current, delta: 0 });
                       clearHideTimer();
                     }}
                     onValueChange={(val) => {
                       currentTimeRef.current = val;
                       setCurrentTime(val);
+                      setSeekPreview({ time: val, delta: val - seekOriginRef.current });
                     }}
                     onSlidingComplete={(val) => {
                       isSeekingRef.current = false;
+                      setSeekPreview(null);
                       seekTo(val);
                     }}
                   />
@@ -600,6 +607,27 @@ export default function HiddenMediaViewer({
                 </TouchableOpacity>
               </View>
             )}
+          </View>
+        ) : null}
+
+        {/* VLC-style Live Seek Seconds HUD */}
+        {seekPreview ? (
+          <View style={styles.seekHudWrap} pointerEvents="none">
+            <View style={[styles.seekHudCard, { borderColor: colors.primary, borderRadius: radii.md }]}>
+              <View style={styles.seekHudTop}>
+                <Text style={styles.seekHudTime}>{formatSeconds(seekPreview.time)}</Text>
+                {Math.abs(seekPreview.delta) >= 1 ? (
+                  <Text style={[styles.seekHudDelta, { color: colors.primary }]}>
+                    {`[${seekPreview.delta > 0 ? '+' : '-'}${formatSeconds(Math.abs(seekPreview.delta))}]`}
+                  </Text>
+                ) : null}
+              </View>
+              {duration > 0 ? (
+                <Text style={styles.seekHudTotal}>
+                  {`${formatSeconds(seekPreview.time)} / ${formatSeconds(duration)}`}
+                </Text>
+              ) : null}
+            </View>
           </View>
         ) : null}
 
@@ -845,6 +873,41 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 0.4,
+  },
+  seekHudWrap: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 30,
+    elevation: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  seekHudCard: {
+    backgroundColor: 'rgba(10,10,14,0.88)',
+    borderWidth: 1,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    alignItems: 'center',
+    gap: 4,
+  },
+  seekHudTop: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 8,
+  },
+  seekHudTime: {
+    color: '#FFFFFF',
+    fontSize: 28,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  seekHudDelta: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  seekHudTotal: {
+    color: '#CBD5E1',
+    fontSize: 12,
+    fontWeight: '700',
   },
   toastWrap: {
     position: 'absolute',
