@@ -85,10 +85,10 @@ export default function FolderCard({ folder, mediaType = 'video', mode = 'grid',
         {thumbUri ? (
           <Image source={{ uri: thumbUri }} style={styles.fillImg} resizeMode="cover" />
         ) : (
-          <Icon name="folder" size={32} color={colors.primary} />
+          <Icon name="folder" size={24} color={colors.primary} />
         )}
         <View style={[styles.folderOverlayTag, { backgroundColor: 'rgba(8,8,10,0.82)', borderColor: colors.border }]}>
-          <Icon name="folder" size={12} color={colors.primary} />
+          <Icon name="folder" size={10} color={colors.primary} />
           <Text style={styles.overlayCountText}>{count}</Text>
         </View>
         {folder.has4K ? (
@@ -101,7 +101,7 @@ export default function FolderCard({ folder, mediaType = 'video', mode = 'grid',
         </View>
       </View>
       <View style={styles.gridInfo}>
-        <Text numberOfLines={1} style={[typography.subtitle, { color: colors.text }]}>
+        <Text numberOfLines={1} style={[typography.caption, styles.gridTitle, { color: colors.text }]}>
           {folder.name}
         </Text>
         <Text style={[typography.micro, styles.gridSub, { color: colors.textMuted }]}>
@@ -115,13 +115,13 @@ export default function FolderCard({ folder, mediaType = 'video', mode = 'grid',
 const styles = StyleSheet.create({
   gridCard: {
     borderWidth: 1,
-    borderRadius: 6,
+    borderRadius: 5,
     overflow: 'hidden',
-    marginBottom: 12,
+    marginBottom: 8,
   },
   gridThumbWrap: {
     width: '100%',
-    aspectRatio: 16 / 10,
+    aspectRatio: 16 / 11,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -136,67 +136,71 @@ const styles = StyleSheet.create({
     left: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderTopRightRadius: 4,
+    gap: 3,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderTopRightRadius: 3,
     borderTopWidth: 1,
     borderRightWidth: 1,
   },
   overlayCountText: {
     color: '#FFFFFF',
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '800',
   },
   badge4k: {
     position: 'absolute',
     top: 0,
     right: 0,
-    borderBottomLeftRadius: 4,
-    paddingHorizontal: 6,
+    borderBottomLeftRadius: 3,
+    paddingHorizontal: 4,
     paddingVertical: 2,
   },
   badge4kText: {
     color: '#FFFFFF',
-    fontSize: 9,
+    fontSize: 8,
     fontWeight: '900',
-    letterSpacing: 0.8,
+    letterSpacing: 0.6,
   },
   sizeStamp: {
     position: 'absolute',
     bottom: 0,
     right: 0,
-    borderTopLeftRadius: 4,
+    borderTopLeftRadius: 3,
     backgroundColor: 'rgba(8,8,10,0.84)',
-    paddingHorizontal: 6,
-    paddingVertical: 3,
+    paddingHorizontal: 4,
+    paddingVertical: 2,
   },
   sizeStampText: {
     color: '#E4E4EC',
-    fontSize: 10,
+    fontSize: 8,
     fontWeight: '700',
   },
   gridInfo: {
-    paddingHorizontal: 10,
-    paddingVertical: 9,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+  },
+  gridTitle: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   gridSub: {
-    marginTop: 3,
-    fontSize: 9,
-    letterSpacing: 0.8,
+    marginTop: 1,
+    fontSize: 8,
+    letterSpacing: 0.6,
   },
   listCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 8,
+    padding: 6,
     borderWidth: 1,
-    borderRadius: 6,
-    marginBottom: 10,
-    gap: 12,
+    borderRadius: 5,
+    marginBottom: 7,
+    gap: 10,
   },
   listThumbWrap: {
-    width: 78,
-    height: 58,
+    width: 62,
+    height: 46,
     borderRadius: 4,
     overflow: 'hidden',
     alignItems: 'center',

@@ -26,8 +26,8 @@ import HiddenAlbumService from '../services/HiddenAlbumService';
 import { formatFileSize, groupMediaByFolder } from '../utils/helpers';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const H_PADDING = 16;
-const GAP = 12;
+const H_PADDING = 10;
+const GAP = 8;
 
 const FILTERS = [
   { id: 'folders', label: 'Folders' },
@@ -194,7 +194,7 @@ export default function VideosScreen({ navigation, media, playbackPositions = {}
     ? `${filteredFolders.length} folder${filteredFolders.length === 1 ? '' : 's'} · ${media.videos.length} videos`
     : `${filteredVideos.length} file${filteredVideos.length === 1 ? '' : 's'}`;
 
-  const cardWidth = (SCREEN_WIDTH - H_PADDING * 2 - GAP) / 2;
+  const cardWidth = Math.floor((SCREEN_WIDTH - H_PADDING * 2 - GAP * 2) / 3);
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={['top']}>
@@ -263,7 +263,7 @@ export default function VideosScreen({ navigation, media, playbackPositions = {}
           key={`vid_folders_${settings.viewMode}`}
           data={filteredFolders}
           keyExtractor={(item) => item.id}
-          numColumns={settings.viewMode === 'grid' ? 2 : 1}
+          numColumns={settings.viewMode === 'grid' ? 3 : 1}
           columnWrapperStyle={settings.viewMode === 'grid' ? styles.row : undefined}
           contentContainerStyle={styles.folderContent}
           showsVerticalScrollIndicator={false}
@@ -352,7 +352,8 @@ const styles = StyleSheet.create({
     paddingBottom: 100,
   },
   row: {
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
+    gap: GAP,
   },
   fab: {
     position: 'absolute',

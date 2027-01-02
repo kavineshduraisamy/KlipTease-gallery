@@ -138,3 +138,34 @@ export function groupMediaByFolder(items = [], fallbackName = 'Other') {
   });
   return Array.from(map.values()).sort((a, b) => b.latestAdded - a.latestAdded || b.items.length - a.items.length);
 }
+
+export function classifyHomeAlbums(videos = [], images = []) {
+  // Deduplicate by id and group strictly by each file's actual folder location
+  // so no image or video is ever repeated across multiple Home tiles.
+  const seen = new Set();
+  const unique = [];
+  [...videos, ...images].forEach((item) => {
+    if (!item) return;
+    const key = item.id || item.uri;
+    if (key && seen.has(key)) return;
+    if (key) seen.add(key);
+    unique.push(item);
+  });
+
+  if (unique.length === 0) return [];
+
+  const folders = groupMediaByFolder(unique, 'Other');
+  return folders.map((folder, index) => {
+    const sorted = [...folder.items].sort(
+      (a, b) => (b.dateAdded || b.dateModified || 0) - (a.dateAdded || a.dateModified || 0),
+    );
+    return {
+      id: folder.id,
+      name: folder.name,
+      items: sorted,
+      count: sorted.length,
+      coverItems: sorted.slice(0, 4),
+      useCollage: index === 0 && sorted.length >= 2,
+    };
+  });
+}

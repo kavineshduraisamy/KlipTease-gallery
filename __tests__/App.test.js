@@ -1,4 +1,5 @@
 import {
+  classifyHomeAlbums,
   formatDuration,
   formatFileSize,
   formatLockoutTime,
@@ -79,5 +80,22 @@ describe('KlipTease Gallery utility helpers', () => {
     expect(folders[1].items).toHaveLength(2);
     expect(folders[1].totalSize).toBe(300);
     expect(folders[1].coverItem.id).toBe('3');
+  });
+
+  test('groups Home albums by folder location without repeating files', () => {
+    const videos = [
+      { id: 'v1', mediaType: 'video', bucketName: 'Movies', fileName: 'clip.mp4', width: 3840, height: 2160, duration: 90000, is4K: true, dateAdded: 5000 },
+    ];
+    const images = [
+      { id: 'i1', mediaType: 'image', bucketName: 'Camera', fileName: 'IMG_1.jpg', width: 4000, height: 3000, is4K: false, dateAdded: 4000 },
+      { id: 'i2', mediaType: 'image', bucketName: 'Camera', fileName: 'IMG_2.jpg', width: 4000, height: 3000, is4K: false, dateAdded: 3500 },
+      { id: 'i3', mediaType: 'image', bucketName: 'Screenshots', fileName: 'Screenshot_1.png', width: 1080, height: 2400, is4K: false, dateAdded: 3000 },
+    ];
+    const albums = classifyHomeAlbums(videos, images);
+    expect(albums.map((a) => a.name)).toEqual(['Movies', 'Camera', 'Screenshots']);
+    const allIds = albums.flatMap((a) => a.items.map((item) => item.id));
+    expect(allIds).toHaveLength(4);
+    expect(new Set(allIds).size).toBe(4);
+    expect(albums.reduce((sum, a) => sum + a.count, 0)).toBe(4);
   });
 });

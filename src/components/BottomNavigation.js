@@ -57,11 +57,12 @@ export default function BottomNavigation({ state, navigation }) {
                 { backgroundColor: isFocused ? colors.primary : 'transparent' },
               ]}
             />
-            <View style={[styles.iconWrap, isFocused && { backgroundColor: colors.primarySoft }]}>
+            <View style={styles.iconWrap}>
               <Icon
                 name={cfg.icon}
-                size={20}
+                size={21}
                 color={isFocused ? colors.primary : colors.textMuted}
+                strokeWidth={isFocused ? 2.2 : 1.9}
                 filled={isFocused}
               />
             </View>

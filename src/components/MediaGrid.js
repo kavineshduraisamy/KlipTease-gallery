@@ -6,8 +6,9 @@ import ImageCard from './ImageCard';
 import EmptyState from './EmptyState';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const H_PADDING = 16;
-const GAP = 12;
+const H_PADDING = 10;
+const GAP = 8;
+const GRID_COLUMNS = 3;
 
 export default function MediaGrid({
   data = [],
@@ -26,7 +27,7 @@ export default function MediaGrid({
   contentBottomPadding = 100,
 }) {
   const { colors } = useTheme();
-  const cardWidth = (SCREEN_WIDTH - H_PADDING * 2 - GAP) / 2;
+  const cardWidth = Math.floor((SCREEN_WIDTH - H_PADDING * 2 - GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS);
 
   const renderItem = ({ item }) => {
     const isVideo = item.mediaType === 'video';
@@ -62,7 +63,7 @@ export default function MediaGrid({
       key={mode}
       data={data}
       keyExtractor={(item) => item.id}
-      numColumns={mode === 'grid' ? 2 : 1}
+      numColumns={mode === 'grid' ? GRID_COLUMNS : 1}
       columnWrapperStyle={mode === 'grid' ? styles.row : undefined}
       renderItem={renderItem}
       ListHeaderComponent={ListHeaderComponent}
@@ -100,6 +101,7 @@ const styles = StyleSheet.create({
     paddingTop: 8,
   },
   row: {
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
+    gap: GAP,
   },
 });

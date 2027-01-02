@@ -71,7 +71,7 @@ export default function ImageCard({ item, mode = 'grid', isFavorite = false, onP
         {thumbUri ? (
           <Image source={{ uri: thumbUri }} style={styles.fillImg} resizeMode="cover" />
         ) : (
-          <Icon name="image" size={26} color={colors.textMuted} />
+          <Icon name="image" size={20} color={colors.textMuted} />
         )}
         {item.is4K ? (
           <View style={[styles.badge4k, { backgroundColor: colors.primary }]}>
@@ -80,15 +80,15 @@ export default function ImageCard({ item, mode = 'grid', isFavorite = false, onP
         ) : null}
         {isFavorite ? (
           <View style={[styles.favBadge, { borderColor: colors.primary }]}>
-            <Icon name="heart" size={12} color={colors.primary} filled />
+            <Icon name="heart" size={10} color={colors.primary} filled />
           </View>
         ) : null}
       </View>
       <View style={styles.gridInfo}>
-        <Text numberOfLines={1} style={[typography.bodyMedium, { color: colors.text }]}>
+        <Text numberOfLines={1} style={[typography.caption, styles.gridTitle, { color: colors.text }]}>
           {item.fileName}
         </Text>
-        <Text style={[typography.caption, styles.sizeMeta, { color: colors.textMuted }]}>
+        <Text style={[typography.micro, styles.sizeMeta, { color: colors.textMuted }]}>
           {formatFileSize(item.size)}
         </Text>
       </View>
@@ -99,9 +99,9 @@ export default function ImageCard({ item, mode = 'grid', isFavorite = false, onP
 const styles = StyleSheet.create({
   gridCard: {
     borderWidth: 1,
-    borderRadius: 6,
+    borderRadius: 5,
     overflow: 'hidden',
-    marginBottom: 12,
+    marginBottom: 8,
   },
   gridThumbWrap: {
     width: '100%',
@@ -118,48 +118,53 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     left: 0,
-    borderBottomRightRadius: 4,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
+    borderBottomRightRadius: 3,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
   },
   badge4kText: {
     color: '#FFFFFF',
-    fontSize: 9,
+    fontSize: 8,
     fontWeight: '900',
-    letterSpacing: 1,
+    letterSpacing: 0.8,
   },
   favBadge: {
     position: 'absolute',
     top: 0,
     right: 0,
-    width: 24,
-    height: 24,
+    width: 20,
+    height: 20,
     borderBottomWidth: 1,
     borderLeftWidth: 1,
-    borderBottomLeftRadius: 4,
+    borderBottomLeftRadius: 3,
     backgroundColor: 'rgba(8,8,10,0.82)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   gridInfo: {
-    paddingHorizontal: 10,
-    paddingVertical: 9,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+  },
+  gridTitle: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   sizeMeta: {
-    marginTop: 2,
+    marginTop: 1,
+    fontSize: 9,
   },
   listCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 8,
+    padding: 6,
     borderWidth: 1,
-    borderRadius: 6,
-    marginBottom: 10,
-    gap: 12,
+    borderRadius: 5,
+    marginBottom: 7,
+    gap: 10,
   },
   listThumbWrap: {
-    width: 64,
-    height: 64,
+    width: 48,
+    height: 48,
     borderRadius: 4,
     overflow: 'hidden',
     alignItems: 'center',
@@ -169,6 +174,6 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   listSub: {
-    marginTop: 4,
+    marginTop: 2,
   },
 });

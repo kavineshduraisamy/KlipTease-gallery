@@ -71,7 +71,7 @@ export default function VideoCard({ item, mode = 'grid', onPress, onLongPress, r
           </View>
         </View>
         <View style={[styles.playSquare, { borderColor: colors.primary, backgroundColor: colors.primarySoft }]}>
-          <Icon name="play" size={14} color={colors.primary} filled />
+          <Icon name="play" size={12} color={colors.primary} filled />
         </View>
       </TouchableOpacity>
     );
@@ -92,11 +92,11 @@ export default function VideoCard({ item, mode = 'grid', onPress, onLongPress, r
         {thumbUri ? (
           <Image source={{ uri: thumbUri }} style={styles.fillImg} resizeMode="cover" />
         ) : (
-          <Icon name="video" size={26} color={colors.textMuted} />
+          <Icon name="video" size={20} color={colors.textMuted} />
         )}
         <View style={styles.playOverlay}>
           <View style={[styles.playBox, { borderColor: colors.primary }]}>
-            <Icon name="play" size={14} color="#FFFFFF" filled />
+            <Icon name="play" size={11} color="#FFFFFF" filled />
           </View>
         </View>
         {item.is4K ? (
@@ -114,10 +114,10 @@ export default function VideoCard({ item, mode = 'grid', onPress, onLongPress, r
         ) : null}
       </View>
       <View style={styles.gridInfo}>
-        <Text numberOfLines={1} style={[typography.bodyMedium, { color: colors.text }]}>
+        <Text numberOfLines={1} style={[typography.caption, styles.gridTitle, { color: colors.text }]}>
           {item.fileName}
         </Text>
-        <Text style={[typography.caption, styles.sizeMeta, { color: colors.textMuted }]}>
+        <Text style={[typography.micro, styles.sizeMeta, { color: colors.textMuted }]}>
           {formatFileSize(item.size)}
         </Text>
       </View>
@@ -128,13 +128,13 @@ export default function VideoCard({ item, mode = 'grid', onPress, onLongPress, r
 const styles = StyleSheet.create({
   gridCard: {
     borderWidth: 1,
-    borderRadius: 6,
+    borderRadius: 5,
     overflow: 'hidden',
-    marginBottom: 12,
+    marginBottom: 8,
   },
   gridThumbWrap: {
     width: '100%',
-    aspectRatio: 16 / 10,
+    aspectRatio: 16 / 11,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -149,74 +149,79 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   playBox: {
-    width: 34,
-    height: 34,
+    width: 26,
+    height: 26,
     borderWidth: 1.5,
-    borderRadius: 5,
+    borderRadius: 4,
     backgroundColor: 'rgba(8,8,10,0.72)',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingLeft: 2,
+    paddingLeft: 1,
   },
   badge4k: {
     position: 'absolute',
     top: 0,
     left: 0,
-    borderBottomRightRadius: 4,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
+    borderBottomRightRadius: 3,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
   },
   badge4kText: {
     color: '#FFFFFF',
-    fontSize: 9,
+    fontSize: 8,
     fontWeight: '900',
-    letterSpacing: 1,
+    letterSpacing: 0.8,
   },
   durationStamp: {
     position: 'absolute',
     right: 0,
     bottom: 0,
-    borderTopLeftRadius: 4,
+    borderTopLeftRadius: 3,
     backgroundColor: 'rgba(8,8,10,0.86)',
-    paddingHorizontal: 6,
-    paddingVertical: 3,
+    paddingHorizontal: 4,
+    paddingVertical: 2,
   },
   durationText: {
     color: '#FFFFFF',
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '800',
-    letterSpacing: 0.4,
+    letterSpacing: 0.3,
   },
   progressTrack: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    height: 3,
+    height: 2.5,
     backgroundColor: 'rgba(255,255,255,0.2)',
   },
   progressFill: {
     height: '100%',
   },
   gridInfo: {
-    paddingHorizontal: 10,
-    paddingVertical: 9,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+  },
+  gridTitle: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   sizeMeta: {
-    marginTop: 2,
+    marginTop: 1,
+    fontSize: 9,
   },
   listCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 8,
+    padding: 6,
     borderWidth: 1,
-    borderRadius: 6,
-    marginBottom: 10,
-    gap: 12,
+    borderRadius: 5,
+    marginBottom: 7,
+    gap: 10,
   },
   listThumbWrap: {
-    width: 112,
-    height: 68,
+    width: 84,
+    height: 52,
     borderRadius: 4,
     overflow: 'hidden',
     alignItems: 'center',
@@ -229,20 +234,20 @@ const styles = StyleSheet.create({
   badgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginTop: 6,
+    gap: 6,
+    marginTop: 4,
   },
   resBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
     borderRadius: 3,
   },
   whiteMicro: {
     color: '#FFFFFF',
   },
   playSquare: {
-    width: 34,
-    height: 34,
+    width: 28,
+    height: 28,
     borderWidth: 1,
     borderRadius: 4,
     alignItems: 'center',
